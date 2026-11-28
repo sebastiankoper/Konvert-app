@@ -1,0 +1,189 @@
+//! Wykonywanie planów konwersji: uruchamianie procesów, postęp, anulowanie.
+
+use crate::engines::{CommandPlan, Plan, PostStep, ProgressKind, ffmpeg};
+use anyhow::{Context, anyhow, bail};
+use std::collections::VecDeque;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::Command;
+use tokio::sync::watch;
+
+/// Postęp w zakresie 0.0–1.0.
+pub type ProgressFn = Arc<dyn Fn(f32) + Send + Sync>;
+
+#[derive(Debug, PartialEq)]
+pub enum Outcome {
+    Done,
+    Cancelled,
+}
+
+pub async fn run(
+    plan: Plan,
+    on_progress: ProgressFn,
+    mut cancel: watch::Receiver<bool>,
+) -> anyhow::Result<Outcome> {
+    match plan {
+        Plan::Native(f) => {
+            let task = tokio::task::spawn_blocking(f);
+            tokio::select! {
+                r = task => { r.map_err(|e| anyhow!("błąd wątku: {e}"))??; }
+                _ = wait_cancel(&mut cancel) => return Ok(Outcome::Cancelled),
+            }
+            on_progress(1.0);
+            Ok(Outcome::Done)
+        }
+        Plan::Command(p) => run_command(p, on_progress, cancel).await,
+    }
+}
+
+async fn wait_cancel(rx: &mut watch::Receiver<bool>) {
+    loop {
+        if *rx.borrow() {
+            return;
+        }
+        if rx.changed().await.is_err() {
+            // nadawca zniknął – nigdy nie anulujemy
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+async fn run_command(
+    p: CommandPlan,
+    on_progress: ProgressFn,
+    mut cancel: watch::Receiver<bool>,
+) -> anyhow::Result<Outcome> {
+    for d in &p.prepare_dirs {
+        std::fs::create_dir_all(d).with_context(|| format!("nie można utworzyć {}", d.display()))?;
+    }
+
+    let mut cmd = Command::new(&p.program);
+    cmd.args(&p.args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        // CREATE_NO_WINDOW – bez migającego okna konsoli
+        cmd.creation_flags(0x0800_0000);
+    }
+
+    let mut child = cmd
+        .spawn()
+        .with_context(|| format!("nie można uruchomić {}", p.program.display()))?;
+
+    let duration: Arc<Mutex<Option<f64>>> = Arc::new(Mutex::new(None));
+    let tail: Arc<Mutex<VecDeque<String>>> = Arc::new(Mutex::new(VecDeque::new()));
+
+    // stderr: ostatnie linie do komunikatu błędu + czas trwania dla FFmpeg
+    let stderr = child.stderr.take().unwrap();
+    let stderr_task = {
+        let duration = duration.clone();
+        let tail = tail.clone();
+        let is_ffmpeg = p.progress == ProgressKind::Ffmpeg;
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if is_ffmpeg {
+                    let mut d = duration.lock().unwrap();
+                    if d.is_none() {
+                        *d = ffmpeg::parse_duration_line(&line);
+                    }
+                }
+                let mut t = tail.lock().unwrap();
+                t.push_back(line);
+                if t.len() > 15 {
+                    t.pop_front();
+                }
+            }
+        })
+    };
+
+    let stdout = child.stdout.take().unwrap();
+    let stdout_task = {
+        let duration = duration.clone();
+        let progress = p.progress.clone();
+        let on_progress = on_progress.clone();
+        let tail = tail.clone();
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(stdout).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                match progress {
+                    ProgressKind::Ffmpeg => {
+                        if let (Some(t), Some(d)) =
+                            (ffmpeg::parse_progress_line(&line), *duration.lock().unwrap())
+                        {
+                            if d > 0.0 {
+                                on_progress(((t / d) as f32).clamp(0.0, 0.99));
+                            }
+                        }
+                    }
+                    ProgressKind::None => {
+                        let mut t = tail.lock().unwrap();
+                        t.push_back(line);
+                        if t.len() > 15 {
+                            t.pop_front();
+                        }
+                    }
+                }
+            }
+        })
+    };
+
+    let status = tokio::select! {
+        s = child.wait() => s?,
+        _ = wait_cancel(&mut cancel) => {
+            let _ = child.kill().await;
+            cleanup(&p.post);
+            return Ok(Outcome::Cancelled);
+        }
+    };
+    let _ = stdout_task.await;
+    let _ = stderr_task.await;
+
+    if !status.success() {
+        cleanup(&p.post);
+        let t = tail.lock().unwrap();
+        let msg: Vec<&str> = t.iter().map(String::as_str).filter(|l| !l.trim().is_empty()).collect();
+        let msg = msg[msg.len().saturating_sub(6)..].join("\n");
+        bail!(
+            "program zakończył się błędem ({}){}",
+            status,
+            if msg.is_empty() { String::new() } else { format!(":\n{msg}") }
+        );
+    }
+
+    finish(&p.post)?;
+    on_progress(1.0);
+    Ok(Outcome::Done)
+}
+
+/// Przenosi wynik z katalogu tymczasowego pod docelową ścieżkę.
+fn finish(post: &PostStep) -> anyhow::Result<()> {
+    if let PostStep::MoveFrom { produced, target, .. } = post {
+        // LibreOffice potrafi zakończyć się kodem 0 bez utworzenia pliku.
+        if !produced.exists() {
+            cleanup(post);
+            bail!("program nie utworzył pliku wynikowego");
+        }
+        if std::fs::rename(produced, target).is_err() {
+            // inny dysk – kopiuj
+            let r = std::fs::copy(produced, target)
+                .with_context(|| format!("nie można zapisać {}", target.display()));
+            if r.is_err() {
+                cleanup(post);
+            }
+            r?;
+        }
+        cleanup(post);
+    }
+    Ok(())
+}
+
+fn cleanup(post: &PostStep) {
+    if let PostStep::MoveFrom { temp_dir, .. } = post {
+        let _ = std::fs::remove_dir_all(temp_dir);
+    }
+}

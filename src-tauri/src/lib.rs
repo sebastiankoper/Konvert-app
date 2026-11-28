@@ -1,0 +1,95 @@
+//! Konvert – desktopowy konwerter plików.
+
+pub mod engines;
+pub mod formats;
+pub mod jobs;
+pub mod registry;
+pub mod runner;
+
+use jobs::{JobManager, JobRequest, JobUpdate};
+use registry::{EngineStatus, Registry, TargetOption};
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, State};
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FileInfo {
+    path: String,
+    name: String,
+    ext: String,
+    size: u64,
+    category: Option<formats::Category>,
+    targets: Vec<TargetOption>,
+}
+
+#[tauri::command]
+fn list_engines(state: State<'_, Arc<JobManager>>) -> Vec<EngineStatus> {
+    state.registry.read().unwrap().engine_statuses()
+}
+
+#[tauri::command]
+fn redetect_engines(state: State<'_, Arc<JobManager>>) -> Vec<EngineStatus> {
+    let mut reg = state.registry.write().unwrap();
+    reg.detect();
+    reg.engine_statuses()
+}
+
+#[tauri::command]
+fn inspect_files(state: State<'_, Arc<JobManager>>, paths: Vec<String>) -> Vec<FileInfo> {
+    let reg = state.registry.read().unwrap();
+    paths
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|p| p.is_file())
+        .map(|p| {
+            let ext = formats::ext_of(&p);
+            FileInfo {
+                name: p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                size: std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0),
+                category: formats::info(&ext).map(|f| f.category),
+                targets: reg.targets_for(&ext),
+                path: p.display().to_string(),
+                ext,
+            }
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn start_jobs(app: AppHandle, state: State<'_, Arc<JobManager>>, jobs: Vec<JobRequest>) {
+    for job in jobs {
+        let app = app.clone();
+        let emit: jobs::Emit = Arc::new(move |u: JobUpdate| {
+            let _ = app.emit("job-update", u);
+        });
+        state.inner().submit(job, emit);
+    }
+}
+
+#[tauri::command]
+fn cancel_job(state: State<'_, Arc<JobManager>>, id: String) -> bool {
+    state.cancel(&id)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let manager = Arc::new(JobManager::new(Registry::new()));
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .manage(manager)
+        .invoke_handler(tauri::generate_handler![
+            list_engines,
+            redetect_engines,
+            inspect_files,
+            start_jobs,
+            cancel_job
+        ])
+        .run(tauri::generate_context!())
+        .expect("błąd podczas uruchamiania aplikacji");
+}
