@@ -55,7 +55,8 @@ async fn run_command(
     mut cancel: watch::Receiver<bool>,
 ) -> anyhow::Result<Outcome> {
     for d in &p.prepare_dirs {
-        std::fs::create_dir_all(d).with_context(|| format!("nie można utworzyć {}", d.display()))?;
+        std::fs::create_dir_all(d)
+            .with_context(|| format!("nie można utworzyć {}", d.display()))?;
     }
 
     let mut cmd = Command::new(&p.program);
@@ -112,12 +113,12 @@ async fn run_command(
             while let Ok(Some(line)) = lines.next_line().await {
                 match progress {
                     ProgressKind::Ffmpeg => {
-                        if let (Some(t), Some(d)) =
-                            (ffmpeg::parse_progress_line(&line), *duration.lock().unwrap())
+                        if let (Some(t), Some(d)) = (
+                            ffmpeg::parse_progress_line(&line),
+                            *duration.lock().unwrap(),
+                        ) && d > 0.0
                         {
-                            if d > 0.0 {
-                                on_progress(((t / d) as f32).clamp(0.0, 0.99));
-                            }
+                            on_progress(((t / d) as f32).clamp(0.0, 0.99));
                         }
                     }
                     ProgressKind::None => {
@@ -146,12 +147,20 @@ async fn run_command(
     if !status.success() {
         cleanup(&p.post);
         let t = tail.lock().unwrap();
-        let msg: Vec<&str> = t.iter().map(String::as_str).filter(|l| !l.trim().is_empty()).collect();
+        let msg: Vec<&str> = t
+            .iter()
+            .map(String::as_str)
+            .filter(|l| !l.trim().is_empty())
+            .collect();
         let msg = msg[msg.len().saturating_sub(6)..].join("\n");
         bail!(
             "program zakończył się błędem ({}){}",
             status,
-            if msg.is_empty() { String::new() } else { format!(":\n{msg}") }
+            if msg.is_empty() {
+                String::new()
+            } else {
+                format!(":\n{msg}")
+            }
         );
     }
 
@@ -162,7 +171,10 @@ async fn run_command(
 
 /// Przenosi wynik z katalogu tymczasowego pod docelową ścieżkę.
 fn finish(post: &PostStep) -> anyhow::Result<()> {
-    if let PostStep::MoveFrom { produced, target, .. } = post {
+    if let PostStep::MoveFrom {
+        produced, target, ..
+    } = post
+    {
         // LibreOffice potrafi zakończyć się kodem 0 bez utworzenia pliku.
         if !produced.exists() {
             cleanup(post);

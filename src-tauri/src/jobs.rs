@@ -54,7 +54,9 @@ pub struct JobManager {
 
 impl JobManager {
     pub fn new(registry: Registry) -> Self {
-        let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+        let cpus = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2);
         Self {
             registry: Arc::new(RwLock::new(registry)),
             cancels: Mutex::new(HashMap::new()),
@@ -123,7 +125,12 @@ impl JobManager {
                 .clone()
                 .or_else(|| job.input.parent().map(Path::to_path_buf))
                 .unwrap_or_else(|| PathBuf::from("."));
-            let output = unique_output(&job.input, &out_dir, &to, poppler::produces_directory(engine.id()));
+            let output = unique_output(
+                &job.input,
+                &out_dir,
+                &to,
+                poppler::produces_directory(engine.id()),
+            );
             let req = ConvertRequest {
                 job_id: job.id.clone(),
                 input: job.input.clone(),
@@ -132,7 +139,12 @@ impl JobManager {
                 to: to.clone(),
                 quality: job.quality,
             };
-            (engine.id(), engine.name(), engine.plan(program, &req)?, output)
+            (
+                engine.id(),
+                engine.name(),
+                engine.plan(program, &req)?,
+                output,
+            )
         };
 
         if let Some(dir) = output.parent() {
@@ -206,7 +218,11 @@ pub fn unique_output(input: &Path, out_dir: &Path, to: &str, directory: bool) ->
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "plik".into());
     let make = |n: u32| {
-        let suffix = if n == 0 { String::new() } else { format!(" ({n})") };
+        let suffix = if n == 0 {
+            String::new()
+        } else {
+            format!(" ({n})")
+        };
         if directory {
             out_dir.join(format!("{stem}_{to}{suffix}"))
         } else {
@@ -229,10 +245,19 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let input = dir.join("zdjecie.png");
         std::fs::write(&input, b"x").unwrap();
-        assert_eq!(unique_output(&input, &dir, "jpg", false), dir.join("zdjecie.jpg"));
+        assert_eq!(
+            unique_output(&input, &dir, "jpg", false),
+            dir.join("zdjecie.jpg")
+        );
         std::fs::write(dir.join("zdjecie.jpg"), b"x").unwrap();
-        assert_eq!(unique_output(&input, &dir, "jpg", false), dir.join("zdjecie (1).jpg"));
-        assert_eq!(unique_output(&input, &dir, "png", true), dir.join("zdjecie_png"));
+        assert_eq!(
+            unique_output(&input, &dir, "jpg", false),
+            dir.join("zdjecie (1).jpg")
+        );
+        assert_eq!(
+            unique_output(&input, &dir, "png", true),
+            dir.join("zdjecie_png")
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

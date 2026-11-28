@@ -71,6 +71,15 @@ fn start_jobs(app: AppHandle, state: State<'_, Arc<JobManager>>, jobs: Vec<JobRe
     }
 }
 
+/// Pliki podane w wierszu poleceń (np. „Otwórz za pomocą → Konvert”).
+#[tauri::command]
+fn initial_files() -> Vec<String> {
+    std::env::args()
+        .skip(1)
+        .filter(|a| !a.starts_with('-') && std::path::Path::new(a).is_file())
+        .collect()
+}
+
 #[tauri::command]
 fn cancel_job(state: State<'_, Arc<JobManager>>, id: String) -> bool {
     state.cancel(&id)
@@ -88,7 +97,8 @@ pub fn run() {
             redetect_engines,
             inspect_files,
             start_jobs,
-            cancel_job
+            cancel_job,
+            initial_files
         ])
         .run(tauri::generate_context!())
         .expect("błąd podczas uruchamiania aplikacji");

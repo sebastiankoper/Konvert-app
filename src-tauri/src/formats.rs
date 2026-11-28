@@ -29,7 +29,11 @@ pub struct FormatInfo {
 }
 
 const fn f(ext: &'static str, label: &'static str, category: Category) -> FormatInfo {
-    FormatInfo { ext, label, category }
+    FormatInfo {
+        ext,
+        label,
+        category,
+    }
 }
 
 use Category::*;

@@ -69,14 +69,19 @@ pub fn convert_text(text: &str, from: &str, to: &str) -> anyhow::Result<String> 
 }
 
 fn csv_to_value(text: &str) -> anyhow::Result<Value> {
-    let mut rdr = csv::ReaderBuilder::new().flexible(true).from_reader(text.as_bytes());
+    let mut rdr = csv::ReaderBuilder::new()
+        .flexible(true)
+        .from_reader(text.as_bytes());
     let headers = rdr.headers()?.clone();
     let mut rows = Vec::new();
     for rec in rdr.records() {
         let rec = rec?;
         let mut obj = serde_json::Map::new();
         for (i, h) in headers.iter().enumerate() {
-            obj.insert(h.to_string(), Value::String(rec.get(i).unwrap_or("").to_string()));
+            obj.insert(
+                h.to_string(),
+                Value::String(rec.get(i).unwrap_or("").to_string()),
+            );
         }
         rows.push(Value::Object(obj));
     }
@@ -120,7 +125,8 @@ mod tests {
         assert!(yaml.contains("name: Konvert"));
         let toml = convert_text(&yaml, "yaml", "toml").unwrap();
         assert!(toml.contains("name = \"Konvert\""));
-        let back: Value = serde_json::from_str(&convert_text(&toml, "toml", "json").unwrap()).unwrap();
+        let back: Value =
+            serde_json::from_str(&convert_text(&toml, "toml", "json").unwrap()).unwrap();
         assert_eq!(back, serde_json::from_str::<Value>(json).unwrap());
     }
 

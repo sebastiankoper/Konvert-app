@@ -126,7 +126,10 @@ pub struct ConversionSet {
     pub outputs: &'static [&'static str],
 }
 
-pub const fn set(inputs: &'static [&'static str], outputs: &'static [&'static str]) -> ConversionSet {
+pub const fn set(
+    inputs: &'static [&'static str],
+    outputs: &'static [&'static str],
+) -> ConversionSet {
     ConversionSet { inputs, outputs }
 }
 
@@ -194,13 +197,13 @@ fn expand_env(s: &str) -> String {
     let mut rest = s;
     while let Some(start) = rest.find('%') {
         let after = &rest[start + 1..];
-        if let Some(end) = after.find('%') {
-            if let Ok(v) = std::env::var(&after[..end]) {
-                out.push_str(&rest[..start]);
-                out.push_str(&v);
-                rest = &after[end + 1..];
-                continue;
-            }
+        if let Some(end) = after.find('%')
+            && let Ok(v) = std::env::var(&after[..end])
+        {
+            out.push_str(&rest[..start]);
+            out.push_str(&v);
+            rest = &after[end + 1..];
+            continue;
         }
         out.push_str(&rest[..=start]);
         rest = after;
@@ -213,7 +216,13 @@ fn expand_env(s: &str) -> String {
 pub fn temp_dir_for(job_id: &str, tag: &str) -> PathBuf {
     let safe: String = job_id
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     std::env::temp_dir().join(format!("konvert-{tag}-{safe}-{}", std::process::id()))
 }

@@ -2,8 +2,12 @@
 
 use super::*;
 
-const IN: &[&str] = &["md", "html", "docx", "odt", "epub", "rst", "tex", "org", "ipynb", "txt", "fb2", "rtf"];
-const OUT: &[&str] = &["md", "html", "docx", "odt", "epub", "rst", "tex", "org", "ipynb", "txt", "rtf", "fb2"];
+const IN: &[&str] = &[
+    "md", "html", "docx", "odt", "epub", "rst", "tex", "org", "ipynb", "txt", "fb2", "rtf",
+];
+const OUT: &[&str] = &[
+    "md", "html", "docx", "odt", "epub", "rst", "tex", "org", "ipynb", "txt", "rtf", "fb2",
+];
 
 static SETS: &[ConversionSet] = &[set(IN, OUT)];
 
@@ -38,7 +42,10 @@ impl Engine for Pandoc {
     fn score(&self, from: &str, to: &str) -> u8 {
         if MARKUP.contains(&from) || MARKUP.contains(&to) {
             95
-        } else if matches!((from, to), ("html", "docx") | ("docx", "html") | (_, "epub")) {
+        } else if matches!(
+            (from, to),
+            ("html", "docx") | ("docx", "html") | (_, "epub")
+        ) {
             75
         } else {
             40

@@ -55,7 +55,15 @@ async fn audio_wav_to_mp3_with_progress() {
     let d = workdir("audio");
     let wav = d.join("ton.wav");
     let ok = Command::new("ffmpeg")
-        .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=3"])
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=3",
+        ])
         .arg(&wav)
         .status()
         .unwrap()
@@ -76,8 +84,20 @@ async fn video_to_gif_and_audio_extract() {
     let mp4 = d.join("klip.mp4");
     let ok = Command::new("ffmpeg")
         .args([
-            "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=15",
-            "-f", "lavfi", "-i", "sine=duration=2", "-shortest", "-pix_fmt", "yuv420p",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=2:size=320x240:rate=15",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=2",
+            "-shortest",
+            "-pix_fmt",
+            "yuv420p",
         ])
         .arg(&mp4)
         .status()
@@ -104,7 +124,14 @@ async fn image_png_to_jpg_webp_ico_pdf() {
     let im = reg.resolve("png", "jpg").unwrap().1.unwrap().clone();
     let d = workdir("image");
     let png = d.join("obraz.png");
-    assert!(Command::new(&im).args(["-size", "64x48", "gradient:red-blue"]).arg(&png).status().unwrap().success());
+    assert!(
+        Command::new(&im)
+            .args(["-size", "64x48", "gradient:red-blue"])
+            .arg(&png)
+            .status()
+            .unwrap()
+            .success()
+    );
     for to in ["jpg", "webp", "ico", "pdf", "bmp"] {
         let out = d.join(format!("obraz.{to}"));
         convert(&png, to, &out).await.unwrap();
@@ -133,7 +160,11 @@ async fn document_docx_to_pdf_via_libreoffice() {
     if have("pdftotext") {
         let back = d.join("z_pdf.txt");
         convert(&pdf, "txt", &back).await.unwrap();
-        assert!(std::fs::read_to_string(&back).unwrap().contains("Druga linia"));
+        assert!(
+            std::fs::read_to_string(&back)
+                .unwrap()
+                .contains("Druga linia")
+        );
     }
     if have("pdftoppm") {
         let pages = d.join("notatka_png");
@@ -152,7 +183,11 @@ async fn markdown_to_docx_and_html_via_pandoc() {
     std::fs::write(&md, "# Tytuł\n\nAkapit z **pogrubieniem**.\n").unwrap();
     let html = d.join("readme.html");
     convert(&md, "html", &html).await.unwrap();
-    assert!(std::fs::read_to_string(&html).unwrap().contains("<strong>pogrubieniem</strong>"));
+    assert!(
+        std::fs::read_to_string(&html)
+            .unwrap()
+            .contains("<strong>pogrubieniem</strong>")
+    );
     let docx = d.join("readme.docx");
     convert(&md, "docx", &docx).await.unwrap();
     assert!(docx.exists());
@@ -174,12 +209,22 @@ async fn cancel_stops_long_ffmpeg_job() {
         return;
     }
     let d = workdir("cancel");
-    assert!(Command::new("ffmpeg")
-        .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=60:size=1280x720:rate=30"])
-        .arg(d.join("dlugi.mp4"))
-        .status()
-        .unwrap()
-        .success());
+    assert!(
+        Command::new("ffmpeg")
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=duration=60:size=1280x720:rate=30"
+            ])
+            .arg(d.join("dlugi.mp4"))
+            .status()
+            .unwrap()
+            .success()
+    );
     let input = d.join("dlugi.mp4");
     let output = d.join("dlugi.webm");
     let reg = Registry::new();

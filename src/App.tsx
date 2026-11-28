@@ -1,50 +1,421 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { open } from "@tauri-apps/plugin-dialog";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { api } from "./api";
+import { CATEGORY_ICON, CATEGORY_LABEL, defaultTarget, formatSize, statusLabel } from "./labels";
+import type { Category, EngineStatus, JobUpdate, Quality, QueueItem, TargetOption } from "./types";
 import "./App.css";
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+let keyCounter = 0;
+const newKey = () => `f${Date.now().toString(36)}${(keyCounter++).toString(36)}`;
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
-  }
+const isActive = (i: QueueItem) => i.status === "queued" || i.status === "running";
+
+function App() {
+  const [items, setItems] = useState<QueueItem[]>([]);
+  const [engines, setEngines] = useState<EngineStatus[]>([]);
+  const [quality, setQuality] = useState<Quality>("medium");
+  const [outputDir, setOutputDir] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [showEngines, setShowEngines] = useState(false);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
+  const addPaths = useCallback(async (paths: string[]) => {
+    const known = new Set(itemsRef.current.map((i) => i.path));
+    const fresh = paths.filter((p) => !known.has(p));
+    if (fresh.length === 0) return;
+    const infos = await api.inspectFiles(fresh);
+    setItems((prev) => [
+      ...prev,
+      ...infos.map<QueueItem>((f) => ({
+        ...f,
+        key: newKey(),
+        target: defaultTarget(f.category, f.ext, f.targets),
+        status: "idle",
+        progress: null,
+        jobId: null,
+        output: null,
+        error: null,
+        engine: null,
+      })),
+    ]);
+  }, []);
+
+  // Silniki i pliki przekazane przy uruchomieniu
+  useEffect(() => {
+    api.listEngines().then(setEngines);
+    api.initialFiles().then((f) => {
+      if (f.length) addPaths(f);
+    });
+  }, [addPaths]);
+
+  // Przeciągnij i upuść (zdarzenia okna Tauri dają pełne ścieżki plików)
+  useEffect(() => {
+    const un = getCurrentWebview().onDragDropEvent((e) => {
+      const t = e.payload.type;
+      if (t === "enter" || t === "over") setDragging(true);
+      else if (t === "leave") setDragging(false);
+      else if (t === "drop") {
+        setDragging(false);
+        addPaths(e.payload.paths);
+      }
+    });
+    return () => {
+      un.then((f) => f());
+    };
+  }, [addPaths]);
+
+  // Postęp zadań
+  useEffect(() => {
+    const un = api.onJobUpdate((u: JobUpdate) => {
+      setItems((prev) =>
+        prev.map((i) =>
+          i.jobId === u.id
+            ? {
+                ...i,
+                status: u.status,
+                progress: u.progress ?? (u.status === "running" ? i.progress : null),
+                output: u.output ?? i.output,
+                error: u.error,
+                engine: u.engine ?? i.engine,
+              }
+            : i,
+        ),
+      );
+    });
+    return () => {
+      un.then((f) => f());
+    };
+  }, []);
+
+  const pickFiles = async () => {
+    const sel = await open({ multiple: true, directory: false, title: "Wybierz pliki do konwersji" });
+    if (sel) addPaths(Array.isArray(sel) ? sel : [sel]);
+  };
+
+  const pickOutputDir = async () => {
+    const sel = await open({ directory: true, title: "Folder na skonwertowane pliki" });
+    if (typeof sel === "string") setOutputDir(sel);
+  };
+
+  const setTarget = (key: string, target: string) =>
+    setItems((prev) => prev.map((i) => (i.key === key ? { ...i, target } : i)));
+
+  const ready = items.filter((i) => !isActive(i) && i.status !== "done" && i.target && isAvailable(i));
+
+  const convert = async (only?: QueueItem[]) => {
+    const batch = only ?? ready;
+    if (batch.length === 0) return;
+    const jobIds = new Map(batch.map((i) => [i.key, `${i.key}-${Date.now().toString(36)}`]));
+    setItems((prev) =>
+      prev.map((i) =>
+        jobIds.has(i.key)
+          ? { ...i, jobId: jobIds.get(i.key)!, status: "queued", progress: 0, error: null, output: null }
+          : i,
+      ),
+    );
+    await api.startJobs(
+      batch.map((i) => ({
+        id: jobIds.get(i.key)!,
+        input: i.path,
+        to: i.target!,
+        quality,
+        outputDir,
+      })),
+    );
+  };
+
+  const remove = (key: string) => setItems((prev) => prev.filter((i) => i.key !== key));
+  const clearFinished = () => setItems((prev) => prev.filter((i) => isActive(i) || i.status === "idle"));
+
+  // Wspólny format docelowy dla wszystkich plików, które go obsługują
+  const bulkOptions = useMemo(() => {
+    const m = new Map<string, TargetOption>();
+    for (const i of items) {
+      if (isActive(i)) continue;
+      for (const t of i.targets) if (t.available && !m.has(t.format)) m.set(t.format, t);
+    }
+    return groupByCategory([...m.values()]);
+  }, [items]);
+
+  const applyBulk = (format: string) =>
+    setItems((prev) =>
+      prev.map((i) =>
+        !isActive(i) && i.targets.some((t) => t.format === format && t.available)
+          ? { ...i, target: format, status: i.status === "done" ? "idle" : i.status }
+          : i,
+      ),
+    );
+
+  const availableEngines = engines.filter((e) => e.available).length;
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <span className="logo">⇄</span>
+          <div>
+            <h1>Konvert</h1>
+            <p>Konwerter plików, który działa offline</p>
+          </div>
+        </div>
+        <button className="ghost" onClick={() => setShowEngines((v) => !v)}>
+          Silniki {availableEngines}/{engines.length}
+        </button>
+      </header>
 
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
+      {showEngines && (
+        <EnginesPanel
+          engines={engines}
+          onRefresh={async () => {
+            setEngines(await api.redetectEngines());
+            // odśwież dostępne formaty dla plików w kolejce
+            const infos = await api.inspectFiles(itemsRef.current.map((i) => i.path));
+            const byPath = new Map(infos.map((f) => [f.path, f]));
+            setItems((prev) =>
+              prev.map((i) => {
+                const f = byPath.get(i.path);
+                if (!f) return i;
+                const stillOk = f.targets.some((t) => t.format === i.target && t.available);
+                return { ...i, targets: f.targets, target: stillOk ? i.target : defaultTarget(f.category, f.ext, f.targets) };
+              }),
+            );
+          }}
         />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+      )}
+
+      <section
+        className={`dropzone ${dragging ? "dragging" : ""} ${items.length ? "compact" : ""}`}
+        onClick={pickFiles}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && pickFiles()}
+      >
+        <div className="drop-icon">⬇</div>
+        <div>
+          <strong>Przeciągnij pliki tutaj</strong>
+          <span> albo kliknij, aby wybrać</span>
+        </div>
+        {!items.length && (
+          <p className="hint">Obrazy, audio, wideo, dokumenty, arkusze, prezentacje, PDF, e-booki, Markdown, JSON/YAML…</p>
+        )}
+      </section>
+
+      {items.length > 0 && (
+        <>
+          <div className="toolbar">
+            <label>
+              Wszystkie na
+              <select value="" onChange={(e) => e.target.value && applyBulk(e.target.value)}>
+                <option value="">wybierz…</option>
+                {bulkOptions.map(([cat, opts]) => (
+                  <optgroup key={cat} label={CATEGORY_LABEL[cat]}>
+                    {opts.map((t) => (
+                      <option key={t.format} value={t.format}>
+                        {t.format.toUpperCase()}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            <label>
+              Jakość
+              <select value={quality} onChange={(e) => setQuality(e.target.value as Quality)}>
+                <option value="low">Niska (mniejsze pliki)</option>
+                <option value="medium">Średnia</option>
+                <option value="high">Wysoka</option>
+              </select>
+            </label>
+            <div className="outdir">
+              <span>Zapisz w:</span>
+              <button className="link" onClick={pickOutputDir} title={outputDir ?? undefined}>
+                {outputDir ? shortPath(outputDir) : "folderze oryginału"}
+              </button>
+              {outputDir && (
+                <button className="link muted" onClick={() => setOutputDir(null)}>
+                  (przywróć)
+                </button>
+              )}
+            </div>
+            <div className="spacer" />
+            <button className="ghost" onClick={clearFinished} disabled={!items.some((i) => !isActive(i) && i.status !== "idle")}>
+              Wyczyść zakończone
+            </button>
+            <button className="primary" onClick={() => convert()} disabled={ready.length === 0}>
+              Konwertuj {ready.length > 0 && `(${ready.length})`}
+            </button>
+          </div>
+
+          <ul className="queue">
+            {items.map((i) => (
+              <QueueRow
+                key={i.key}
+                item={i}
+                onTarget={(t) => setTarget(i.key, t)}
+                onRemove={() => remove(i.key)}
+                onCancel={() => i.jobId && api.cancelJob(i.jobId)}
+                onRetry={() => convert([i])}
+              />
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+function isAvailable(i: QueueItem) {
+  return i.targets.some((t) => t.format === i.target && t.available);
+}
+
+function groupByCategory(targets: TargetOption[]): [Category, TargetOption[]][] {
+  const m = new Map<Category, TargetOption[]>();
+  for (const t of targets) {
+    if (!m.has(t.category)) m.set(t.category, []);
+    m.get(t.category)!.push(t);
+  }
+  return [...m.entries()];
+}
+
+function pluralConversions(n: number) {
+  const word =
+    n === 1 ? "konwersja" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "konwersje" : "konwersji";
+  return `${n} ${word}`;
+}
+
+function shortPath(p: string) {
+  const parts = p.split(/[\\/]/).filter(Boolean);
+  return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : p;
+}
+
+function QueueRow({
+  item,
+  onTarget,
+  onRemove,
+  onCancel,
+  onRetry,
+}: {
+  item: QueueItem;
+  onTarget: (t: string) => void;
+  onRemove: () => void;
+  onCancel: () => void;
+  onRetry: () => void;
+}) {
+  const active = isActive(item);
+  const groups = groupByCategory(item.targets.filter((t) => t.format !== item.ext));
+  const pct = item.progress != null ? Math.round(item.progress * 100) : null;
+  const indeterminate = item.status === "running" && (pct === null || pct === 0);
+
+  return (
+    <li className={`row status-${item.status}`}>
+      <div className="file-icon">{item.category ? CATEGORY_ICON[item.category] : "❔"}</div>
+      <div className="file-main">
+        <div className="file-name" title={item.path}>
+          {item.name}
+        </div>
+        <div className="file-meta">
+          <span className="badge">{item.ext ? item.ext.toUpperCase() : "?"}</span>
+          {formatSize(item.size)}
+          {item.engine && <span className="muted"> · {item.engine}</span>}
+        </div>
+        {(active || item.status === "done") && (
+          <div className={`progress ${indeterminate ? "indeterminate" : ""}`}>
+            <div style={{ width: `${item.status === "done" ? 100 : pct ?? 0}%` }} />
+          </div>
+        )}
+        {item.status === "error" && <pre className="error">{item.error}</pre>}
+      </div>
+
+      <div className="file-target">
+        <span className="arrow">→</span>
+        {item.targets.length === 0 ? (
+          <span className="muted">Nieobsługiwany format</span>
+        ) : (
+          <select value={item.target ?? ""} disabled={active} onChange={(e) => onTarget(e.target.value)}>
+            {!item.target && <option value="">wybierz</option>}
+            {groups.map(([cat, opts]) => (
+              <optgroup key={cat} label={CATEGORY_LABEL[cat]}>
+                {opts.map((t) => (
+                  <option key={t.format} value={t.format} disabled={!t.available}>
+                    {t.format.toUpperCase()} {t.available ? "" : `(wymaga: ${t.engineName})`}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        )}
+      </div>
+
+      <div className="file-status">{statusLabel(item)}</div>
+
+      <div className="file-actions">
+        {active && (
+          <button className="ghost small" onClick={onCancel}>
+            Anuluj
+          </button>
+        )}
+        {item.status === "done" && item.output && (
+          <button className="ghost small" onClick={() => revealItemInDir(item.output!)}>
+            Pokaż
+          </button>
+        )}
+        {(item.status === "error" || item.status === "cancelled") && (
+          <button className="ghost small" onClick={onRetry}>
+            Ponów
+          </button>
+        )}
+        {!active && (
+          <button className="icon" onClick={onRemove} title="Usuń z listy">
+            ✕
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function EnginesPanel({ engines, onRefresh }: { engines: EngineStatus[]; onRefresh: () => void }) {
+  return (
+    <section className="engines">
+      <div className="engines-head">
+        <div>
+          <strong>Silniki konwersji</strong>
+          <p className="muted">
+            Konvert korzysta z darmowych programów zainstalowanych w systemie. Zainstaluj brakujące, aby odblokować więcej
+            formatów, a potem kliknij „Wykryj ponownie”.
+          </p>
+        </div>
+        <button className="ghost" onClick={onRefresh}>
+          Wykryj ponownie
+        </button>
+      </div>
+      <ul>
+        {engines.map((e) => (
+          <li key={e.id} className={e.available ? "ok" : "missing"}>
+            <span className="dot" />
+            <span className="engine-name">{e.name}</span>
+            <span className="muted">{pluralConversions(e.conversionCount)}</span>
+            <span className="engine-path" title={e.path ?? undefined}>
+              {e.available ? (e.path === "builtin" ? "wbudowany" : e.path) : "nie znaleziono"}
+            </span>
+            {!e.available && e.homepage && (
+              <a
+                href={e.homepage}
+                onClick={(ev) => {
+                  ev.preventDefault();
+                  openUrl(e.homepage);
+                }}
+              >
+                Pobierz
+              </a>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

@@ -6,7 +6,9 @@ const IN: &[&str] = &[
     "jpg", "png", "webp", "avif", "heic", "gif", "bmp", "tiff", "ico", "svg", "psd", "tga", "cr2",
     "nef", "arw", "dng",
 ];
-const OUT: &[&str] = &["jpg", "png", "webp", "avif", "gif", "bmp", "tiff", "ico", "tga", "pdf"];
+const OUT: &[&str] = &[
+    "jpg", "png", "webp", "avif", "gif", "bmp", "tiff", "ico", "tga", "pdf",
+];
 
 static SETS: &[ConversionSet] = &[set(IN, OUT)];
 
@@ -32,7 +34,11 @@ impl Engine for ImageMagick {
     fn detect(&self) -> Option<PathBuf> {
         // ImageMagick 7 to `magick`. W Windows `convert.exe` to narzędzie systemowe,
         // więc starsze `convert` (IM6) bierzemy pod uwagę tylko poza Windows.
-        let names: &[&str] = if cfg!(windows) { &["magick"] } else { &["magick", "convert"] };
+        let names: &[&str] = if cfg!(windows) {
+            &["magick"]
+        } else {
+            &["magick", "convert"]
+        };
         find_program(
             names,
             &[

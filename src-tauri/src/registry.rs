@@ -179,8 +179,16 @@ mod tests {
     #[test]
     fn prefers_installed_engine_over_higher_score() {
         let r = Registry::with_engines(vec![
-            Box::new(Fake { id: "best-missing", installed: false, score: 99 }),
-            Box::new(Fake { id: "ok-installed", installed: true, score: 10 }),
+            Box::new(Fake {
+                id: "best-missing",
+                installed: false,
+                score: 99,
+            }),
+            Box::new(Fake {
+                id: "ok-installed",
+                installed: true,
+                score: 10,
+            }),
         ]);
         let (e, p) = r.resolve("docx", "pdf").unwrap();
         assert_eq!(e.id(), "ok-installed");
@@ -190,8 +198,16 @@ mod tests {
     #[test]
     fn prefers_higher_score_among_installed() {
         let r = Registry::with_engines(vec![
-            Box::new(Fake { id: "low", installed: true, score: 10 }),
-            Box::new(Fake { id: "high", installed: true, score: 90 }),
+            Box::new(Fake {
+                id: "low",
+                installed: true,
+                score: 10,
+            }),
+            Box::new(Fake {
+                id: "high",
+                installed: true,
+                score: 90,
+            }),
         ]);
         assert_eq!(r.resolve("docx", "md").unwrap().0.id(), "high");
         assert!(r.resolve("docx", "docx").is_none());
@@ -200,7 +216,11 @@ mod tests {
 
     #[test]
     fn unavailable_targets_are_listed_last() {
-        let r = Registry::with_engines(vec![Box::new(Fake { id: "x", installed: false, score: 1 })]);
+        let r = Registry::with_engines(vec![Box::new(Fake {
+            id: "x",
+            installed: false,
+            score: 1,
+        })]);
         let t = r.targets_for("docx");
         assert_eq!(t.len(), 2);
         assert!(t.iter().all(|t| !t.available));
@@ -210,9 +230,19 @@ mod tests {
     fn real_registry_has_hundreds_of_pairs() {
         let r = Registry::new();
         let total: usize = r.all_pairs().values().map(Vec::len).sum();
+        eprintln!("łącznie par: {total}");
         assert!(total > 300, "tylko {total} par");
         // kilka kluczowych konwersji
-        for (a, b) in [("png", "jpg"), ("wav", "mp3"), ("mp4", "gif"), ("docx", "pdf"), ("md", "docx"), ("json", "yaml"), ("pdf", "png"), ("epub", "mobi")] {
+        for (a, b) in [
+            ("png", "jpg"),
+            ("wav", "mp3"),
+            ("mp4", "gif"),
+            ("docx", "pdf"),
+            ("md", "docx"),
+            ("json", "yaml"),
+            ("pdf", "png"),
+            ("epub", "mobi"),
+        ] {
             assert!(r.resolve(a, b).is_some(), "{a} -> {b}");
         }
     }

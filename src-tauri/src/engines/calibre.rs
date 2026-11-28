@@ -2,7 +2,9 @@
 
 use super::*;
 
-const IN: &[&str] = &["epub", "mobi", "azw3", "fb2", "docx", "odt", "rtf", "txt", "html", "pdf"];
+const IN: &[&str] = &[
+    "epub", "mobi", "azw3", "fb2", "docx", "odt", "rtf", "txt", "html", "pdf",
+];
 const OUT: &[&str] = &["epub", "mobi", "azw3", "fb2", "pdf", "txt", "docx", "rtf"];
 
 static SETS: &[ConversionSet] = &[set(IN, OUT)];

@@ -2,9 +2,15 @@
 
 use super::*;
 
-pub const AUDIO: &[&str] = &["mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "wma", "aiff"];
-pub const VIDEO: &[&str] = &["mp4", "mkv", "avi", "mov", "webm", "flv", "wmv", "m4v", "mpg", "ts", "3gp"];
-const VIDEO_OUT: &[&str] = &["mp4", "mkv", "avi", "mov", "webm", "flv", "wmv", "m4v", "mpg", "ts", "3gp", "gif"];
+pub const AUDIO: &[&str] = &[
+    "mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "wma", "aiff",
+];
+pub const VIDEO: &[&str] = &[
+    "mp4", "mkv", "avi", "mov", "webm", "flv", "wmv", "m4v", "mpg", "ts", "3gp",
+];
+const VIDEO_OUT: &[&str] = &[
+    "mp4", "mkv", "avi", "mov", "webm", "flv", "wmv", "m4v", "mpg", "ts", "3gp", "gif",
+];
 
 static SETS: &[ConversionSet] = &[
     set(AUDIO, AUDIO),
@@ -95,20 +101,52 @@ pub fn codec_args(from: &str, to: &str, q: Quality) -> Vec<String> {
         }
         "mkv" | "flv" | "ts" => h264(&mut a),
         "webm" => a.extend(s(&[
-            "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", q.pick("40", "32", "24"), "-row-mt", "1",
-            "-c:a", "libopus", "-b:a", "128k",
+            "-c:v",
+            "libvpx-vp9",
+            "-b:v",
+            "0",
+            "-crf",
+            q.pick("40", "32", "24"),
+            "-row-mt",
+            "1",
+            "-c:a",
+            "libopus",
+            "-b:a",
+            "128k",
         ])),
         "avi" => a.extend(s(&[
-            "-c:v", "mpeg4", "-q:v", q.pick("8", "5", "2"), "-c:a", "libmp3lame", "-q:a", "4",
+            "-c:v",
+            "mpeg4",
+            "-q:v",
+            q.pick("8", "5", "2"),
+            "-c:a",
+            "libmp3lame",
+            "-q:a",
+            "4",
         ])),
         "wmv" => a.extend(s(&[
-            "-c:v", "wmv2", "-b:v", q.pick("1M", "2500k", "5M"), "-c:a", "wmav2", "-b:a", "160k",
+            "-c:v",
+            "wmv2",
+            "-b:v",
+            q.pick("1M", "2500k", "5M"),
+            "-c:a",
+            "wmav2",
+            "-b:a",
+            "160k",
         ])),
         "mpg" => a.extend(s(&[
-            "-c:v", "mpeg2video", "-q:v", q.pick("8", "4", "2"), "-c:a", "mp2", "-b:a", "192k",
+            "-c:v",
+            "mpeg2video",
+            "-q:v",
+            q.pick("8", "4", "2"),
+            "-c:a",
+            "mp2",
+            "-b:a",
+            "192k",
         ])),
         "3gp" => a.extend(s(&[
-            "-c:v", "libx264", "-crf", crf_h264, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
+            "-c:v", "libx264", "-crf", crf_h264, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a",
+            "96k",
         ])),
         "gif" => {
             let (fps, width) = q.pick(("8", "320"), ("12", "480"), ("15", "720"));
