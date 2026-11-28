@@ -112,7 +112,25 @@ jobs:
           tagName: v__VERSION__
           releaseName: "Konvert __VERSION__"
           releaseBody: "Pobierz instalator dla swojego systemu poniżej. Wersja dla Windows zawiera wszystkie silniki konwersji. Zainstalowana aplikacja zaktualizuje się sama przyciskiem „Aktualizacje”."
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
           releaseCommitish: ${{ github.sha }}
           includeUpdaterJson: true
+
+  # Wydanie staje się widoczne (także dla przycisku aktualizacji) dopiero,
+  # gdy wszystkie instalatory są wgrane.
+  publish:
+    name: Publikacja wydania
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Opublikuj szkic wydania
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(jq -r .version src-tauri/tauri.conf.json)
+          gh release edit "v$VERSION" -R "$GITHUB_REPOSITORY" --draft=false --latest
