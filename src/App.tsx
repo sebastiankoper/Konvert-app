@@ -3,7 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api } from "./api";
-import { CATEGORY_ICON, CATEGORY_LABEL, defaultTarget, formatSize, statusLabel } from "./labels";
+import { CATEGORY_LABEL, defaultTarget, formatSize, statusLabel } from "./labels";
 import type { Category, EngineStatus, JobUpdate, Quality, QueueItem, TargetOption } from "./types";
 import { useUpdater } from "./Updater";
 import "./App.css";
@@ -157,10 +157,10 @@ function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <span className="logo">⇄</span>
+          <LogoMark />
           <div>
             <h1>Konvert</h1>
-            <p>Konwerter plików, który działa offline</p>
+            <p>Zmienia format plików na Twoim komputerze, bez wysyłania ich do sieci</p>
           </div>
         </div>
         <div className="top-actions">
@@ -200,13 +200,25 @@ function App() {
         tabIndex={0}
         onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && pickFiles()}
       >
-        <div className="drop-icon">⬇</div>
-        <div>
-          <strong>Przeciągnij pliki tutaj</strong>
-          <span> albo kliknij, aby wybrać</span>
+        <div className="drop-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 4v11" />
+            <path d="m7 10 5 5 5-5" />
+            <path d="M5 20h14" />
+          </svg>
+        </div>
+        <div className="drop-text">
+          <strong>{items.length ? "Dodaj kolejne pliki" : "Upuść pliki, aby zmienić ich format"}</strong>
+          <span>albo kliknij i wybierz je z dysku</span>
         </div>
         {!items.length && (
-          <p className="hint">Obrazy, audio, wideo, dokumenty, arkusze, prezentacje, PDF, e-booki, Markdown, JSON/YAML…</p>
+          <ul className="formats-strip" aria-label="Obsługiwane rodzaje plików">
+            {(["image", "audio", "video", "document", "spreadsheet", "presentation", "pdf", "ebook", "markup", "data"] as Category[]).map((c) => (
+              <li key={c} className={`cat-${c}`}>
+                {CATEGORY_LABEL[c]}
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 
@@ -231,7 +243,7 @@ function App() {
             <label>
               Jakość
               <select value={quality} onChange={(e) => setQuality(e.target.value as Quality)}>
-                <option value="low">Niska (mniejsze pliki)</option>
+                <option value="low">Niska, mniejsze pliki</option>
                 <option value="medium">Średnia</option>
                 <option value="high">Wysoka</option>
               </select>
@@ -248,9 +260,11 @@ function App() {
               )}
             </div>
             <div className="spacer" />
-            <button className="ghost" onClick={clearFinished} disabled={!items.some((i) => !isActive(i) && i.status !== "idle")}>
-              Wyczyść zakończone
-            </button>
+            {items.some((i) => !isActive(i) && i.status !== "idle") && (
+              <button className="ghost" onClick={clearFinished}>
+                Wyczyść zakończone
+              </button>
+            )}
             <button className="primary" onClick={() => convert()} disabled={ready.length === 0}>
               Konwertuj {ready.length > 0 && `(${ready.length})`}
             </button>
@@ -318,15 +332,16 @@ function QueueRow({
 
   return (
     <li className={`row status-${item.status}`}>
-      <div className="file-icon">{item.category ? CATEGORY_ICON[item.category] : "❔"}</div>
+      <div className={`tile cat-${item.category ?? "unknown"}`} aria-hidden="true">
+        {item.ext ? item.ext.toUpperCase().slice(0, 4) : "?"}
+      </div>
       <div className="file-main">
         <div className="file-name" title={item.path}>
           {item.name}
         </div>
         <div className="file-meta">
-          <span className="badge">{item.ext ? item.ext.toUpperCase() : "?"}</span>
-          {formatSize(item.size)}
-          {item.engine && <span className="muted"> · {item.engine}</span>}
+          <span>{formatSize(item.size)}</span>
+          {item.engine && <span>przez {item.engine}</span>}
         </div>
         {(active || item.status === "done") && (
           <div className={`progress ${indeterminate ? "indeterminate" : ""}`}>
@@ -337,7 +352,10 @@ function QueueRow({
       </div>
 
       <div className="file-target">
-        <span className="arrow">→</span>
+        <svg className="arrow" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 12h15" />
+          <path d="m13 6 6 6-6 6" />
+        </svg>
         {item.targets.length === 0 ? (
           <span className="muted">Nieobsługiwany format</span>
         ) : (
@@ -376,7 +394,9 @@ function QueueRow({
         )}
         {!active && (
           <button className="icon" onClick={onRemove} title="Usuń z listy">
-            ✕
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
           </button>
         )}
       </div>
@@ -423,6 +443,16 @@ function EnginesPanel({ engines, onRefresh }: { engines: EngineStatus[]; onRefre
         ))}
       </ul>
     </section>
+  );
+}
+
+function LogoMark() {
+  return (
+    <svg className="logo" viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
+      <rect x="4" y="8" width="20" height="24" rx="5" fill="var(--accent-soft)" stroke="var(--accent)" strokeWidth="1.6" />
+      <rect x="16" y="8" width="20" height="24" rx="5" fill="var(--accent)" />
+      <path d="M22 20h8m-3-3 3 3-3 3" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 

@@ -64,7 +64,7 @@ export function formatSize(bytes: number): string {
 export function statusLabel(item: QueueItem): string {
   switch (item.status) {
     case "idle":
-      return "Gotowy";
+      return "Czeka";
     case "queued":
       return "W kolejce";
     case "running":
