@@ -9,7 +9,7 @@
     engines/pandoc/pandoc.exe
     engines/poppler/pdftoppm.exe, pdftotext.exe
     engines/libreoffice/program/soffice.com
-    engines/calibre/ebook-convert.exe
+    engines/calibre/ebook-convert.exe   (tylko z -WithCalibre: ~900 MB, przekracza limit instalatora NSIS)
 
   Uruchom przed `npm run tauri build` na Windows:
     pwsh ./scripts/fetch-engines.ps1
@@ -17,7 +17,7 @@
 param(
   [string]$Dest = (Join-Path $PSScriptRoot '..\src-tauri\engines'),
   [switch]$SkipLibreOffice,
-  [switch]$SkipCalibre,
+  [switch]$WithCalibre,
   [switch]$Force
 )
 
@@ -112,7 +112,9 @@ if (-not (Engine-Done 'imagemagick' 'magick.exe')) {
   $arc = Save-File $url ("imagemagick" + [IO.Path]::GetExtension($url))
   Expand-Any $arc "$Tmp\imagemagick"
   $exe = Find-File "$Tmp\imagemagick" 'magick.exe'
-  Copy-Dir $exe.DirectoryName 'imagemagick' | Out-Null
+  $t = Copy-Dir $exe.DirectoryName 'imagemagick'
+  # Wersja przenośna zawiera własne ffmpeg.exe (~100 MB); mamy osobny FFmpeg.
+  Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $t 'ffmpeg.exe')
 }
 
 # --- Pandoc (Markdown, HTML, LaTeX...) --------------------------------------
@@ -147,15 +149,20 @@ if (-not $SkipLibreOffice -and -not (Engine-Done 'libreoffice' 'program\soffice.
   $com = Find-File "$Tmp\lo" 'soffice.com'
   $root = Split-Path $com.DirectoryName -Parent     # katalog nad program\
   $t = Copy-Dir $root 'libreoffice'
-  # Pomoc i szablony nie są potrzebne do konwersji
-  foreach ($junk in @('help', 'readmes')) {
+  # Do konwersji w trybie headless nie są potrzebne: kopia MSI, pomoc, galeria,
+  # szablony, słowniki, kreatory ani większość motywów ikon.
+  Get-ChildItem $t -Filter '*.msi' -File | Remove-Item -Force
+  foreach ($junk in @('help', 'readmes', 'share\gallery', 'share\template', 'share\extensions',
+                      'share\autotext', 'share\wizards', 'share\wordbook', 'program\wizards')) {
     $p = Join-Path $t $junk
     if (Test-Path $p) { Remove-Item -Recurse -Force $p }
   }
+  Get-ChildItem (Join-Path $t 'share\config') -Filter 'images_*.zip' -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -ne 'images_colibre.zip' } | Remove-Item -Force
 }
 
 # --- Calibre (e-booki) ------------------------------------------------------
-if (-not $SkipCalibre -and -not (Engine-Done 'calibre' 'ebook-convert.exe')) {
+if ($WithCalibre -and -not (Engine-Done 'calibre' 'ebook-convert.exe')) {
   Write-Host 'Calibre'
   # Instalatory Calibre są w wydaniach na GitHubie; serwer calibre-ebook.com jako zapas.
   try {
@@ -174,10 +181,14 @@ if (-not $SkipCalibre -and -not (Engine-Done 'calibre' 'ebook-convert.exe')) {
 # --- Podsumowanie -----------------------------------------------------------
 Write-Host ''
 Write-Host "Silniki w $Dest"
+$total = 0
 Get-ChildItem $Dest -Directory | ForEach-Object {
   $mb = [math]::Round(((Get-ChildItem $_.FullName -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
+  $total += $mb
   Write-Host ("  {0,-12} {1,8} MB" -f $_.Name, $mb)
 }
+Write-Host ("  {0,-12} {1,8} MB" -f 'RAZEM', $total)
+if ($total -gt 1800) { Write-Warning 'Ponad 1,8 GB: makensis (32-bit) może nie zbudować instalatora.' }
 
 # Szybki test, czy programy się uruchamiają
 & (Join-Path $Dest 'ffmpeg\ffmpeg.exe') -hide_banner -version | Select-Object -First 1
