@@ -100,13 +100,19 @@ jobs:
           npm run build --prefix ..
           cargo test --test real_conversions -- --nocapture
 
+      # Wydanie vX.Y.Z (wersja z tauri.conf.json) + latest.json dla przycisku aktualizacji.
+      # Aplikacja widzi aktualizację po podbiciu wersji.
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
           args: ${{ matrix.args }}
-          tagName: nightly
-          releaseName: "Konvert – najnowsza wersja z main"
-          releaseBody: "Instalatory zbudowane automatycznie z gałęzi main. Wersja dla Windows zawiera wszystkie silniki konwersji."
-          prerelease: true
+          tagName: v__VERSION__
+          releaseName: "Konvert __VERSION__"
+          releaseBody: "Pobierz instalator dla swojego systemu poniżej. Wersja dla Windows zawiera wszystkie silniki konwersji. Zainstalowana aplikacja zaktualizuje się sama przyciskiem „Aktualizacje”."
+          releaseDraft: false
+          prerelease: false
           releaseCommitish: ${{ github.sha }}
+          includeUpdaterJson: true

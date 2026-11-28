@@ -5,6 +5,7 @@ import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api } from "./api";
 import { CATEGORY_ICON, CATEGORY_LABEL, defaultTarget, formatSize, statusLabel } from "./labels";
 import type { Category, EngineStatus, JobUpdate, Quality, QueueItem, TargetOption } from "./types";
+import { useUpdater } from "./Updater";
 import "./App.css";
 
 let keyCounter = 0;
@@ -19,6 +20,7 @@ function App() {
   const [outputDir, setOutputDir] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [showEngines, setShowEngines] = useState(false);
+  const updater = useUpdater();
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
@@ -161,10 +163,15 @@ function App() {
             <p>Konwerter plików, który działa offline</p>
           </div>
         </div>
-        <button className="ghost" onClick={() => setShowEngines((v) => !v)}>
-          Silniki {availableEngines}/{engines.length}
-        </button>
+        <div className="top-actions">
+          {updater.button}
+          <button className="ghost" onClick={() => setShowEngines((v) => !v)}>
+            Silniki {availableEngines}/{engines.length}
+          </button>
+        </div>
       </header>
+
+      {updater.banner}
 
       {showEngines && (
         <EnginesPanel

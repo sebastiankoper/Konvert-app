@@ -109,7 +109,10 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            #[cfg(desktop)]
+            app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             engines::set_bundled_roots(bundled_roots(app));
             app.manage(Arc::new(JobManager::new(Registry::new())));
             Ok(())

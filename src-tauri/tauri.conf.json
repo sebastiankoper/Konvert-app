@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Konvert",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.sebastiankoper.fileconverter",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -35,6 +35,18 @@
       "icons/icon.ico"
     ],
     "shortDescription": "Konwerter plików offline",
-    "category": "Utility"
+    "category": "Utility",
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM0QjdBMTNBMTJDN0Y5RkMKUldUOCtjY1NPcUczeE8zWnVKcWtiUk12bTZkNlpOZ1M3amRFTFdZYTdDRFlhRnVlL0x5WGRrT1oK",
+      "endpoints": [
+        "https://github.com/sebastiankoper/Konvert-app/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }
