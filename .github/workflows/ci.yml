@@ -40,6 +40,8 @@ jobs:
     name: Build ${{ matrix.platform }}
     needs: test
     if: github.event_name != 'pull_request'
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -69,17 +71,42 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
+
+      # Silniki dołączane do instalatora Windows (cache odświeżany co tydzień)
+      - name: Tydzień (klucz cache)
+        if: startsWith(matrix.platform, 'windows')
+        id: week
+        shell: pwsh
+        run: echo "week=$(Get-Date -UFormat %Y-%V)" >> $env:GITHUB_OUTPUT
+      - name: Cache silników
+        if: startsWith(matrix.platform, 'windows')
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/engines
+          key: engines-windows-${{ steps.week.outputs.week }}-${{ hashFiles('scripts/fetch-engines.ps1') }}
+      - name: Pobierz silniki (Windows)
+        if: startsWith(matrix.platform, 'windows')
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./scripts/fetch-engines.ps1
+      - name: Testy konwersji na Windows z dołączonymi silnikami
+        if: startsWith(matrix.platform, 'windows')
+        shell: pwsh
+        working-directory: src-tauri
+        env:
+          KONVERT_ENGINES_DIR: ${{ github.workspace }}\src-tauri\engines
+        run: |
+          npm run build --prefix ..
+          cargo test --test real_conversions -- --nocapture
+
       - uses: tauri-apps/tauri-action@v0
-        id: tauri
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         with:
           args: ${{ matrix.args }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: konvert-${{ matrix.platform }}
-          path: |
-            src-tauri/target/**/release/bundle/**/*.msi
-            src-tauri/target/**/release/bundle/**/*.exe
-            src-tauri/target/**/release/bundle/**/*.dmg
-            src-tauri/target/**/release/bundle/**/*.deb
-            src-tauri/target/**/release/bundle/**/*.AppImage
-          if-no-files-found: warn
+          tagName: nightly
+          releaseName: "Konvert – najnowsza wersja z main"
+          releaseBody: "Instalatory zbudowane automatycznie z gałęzi main. Wersja dla Windows zawiera wszystkie silniki konwersji."
+          prerelease: true
+          releaseCommitish: ${{ github.sha }}

@@ -17,7 +17,7 @@ fn workdir(name: &str) -> PathBuf {
 
 /// Uruchamia konwersję przez rejestr. Zwraca `None`, gdy silnik niedostępny.
 async fn convert(input: &Path, to: &str, output: &Path) -> Option<Vec<f32>> {
-    let reg = Registry::new();
+    let reg = registry();
     let from = konvert_lib::formats::ext_of(input);
     let (engine, program) = reg.resolve(&from, to).expect("brak silnika w rejestrze");
     let Some(program) = program else {
@@ -43,8 +43,26 @@ async fn convert(input: &Path, to: &str, output: &Path) -> Option<Vec<f32>> {
     Some(seen.lock().unwrap().clone())
 }
 
-fn have(bin: &str) -> bool {
-    which::which(bin).is_ok()
+/// Rejestr z silnikami dołączonymi (KONVERT_ENGINES_DIR) i systemowymi.
+fn registry() -> Registry {
+    if let Ok(dir) = std::env::var("KONVERT_ENGINES_DIR") {
+        konvert_lib::engines::set_bundled_roots(vec![dir.into()]);
+    }
+    Registry::new()
+}
+
+/// Ścieżka programu silnika o danym id, jeśli jest dostępny.
+fn engine(id: &str) -> Option<PathBuf> {
+    registry()
+        .engine_statuses()
+        .into_iter()
+        .find(|e| e.id == id)
+        .and_then(|e| e.path)
+        .map(PathBuf::from)
+}
+
+fn have(id: &str) -> bool {
+    engine(id).is_some()
 }
 
 #[tokio::test]
@@ -54,7 +72,7 @@ async fn audio_wav_to_mp3_with_progress() {
     }
     let d = workdir("audio");
     let wav = d.join("ton.wav");
-    let ok = Command::new("ffmpeg")
+    let ok = Command::new(engine("ffmpeg").unwrap())
         .args([
             "-hide_banner",
             "-loglevel",
@@ -82,7 +100,7 @@ async fn video_to_gif_and_audio_extract() {
     }
     let d = workdir("video");
     let mp4 = d.join("klip.mp4");
-    let ok = Command::new("ffmpeg")
+    let ok = Command::new(engine("ffmpeg").unwrap())
         .args([
             "-hide_banner",
             "-loglevel",
@@ -117,7 +135,7 @@ async fn video_to_gif_and_audio_extract() {
 
 #[tokio::test]
 async fn image_png_to_jpg_webp_ico_pdf() {
-    let reg = Registry::new();
+    let reg = registry();
     if reg.resolve("png", "jpg").unwrap().1.is_none() {
         return;
     }
@@ -141,7 +159,7 @@ async fn image_png_to_jpg_webp_ico_pdf() {
 
 #[tokio::test]
 async fn document_docx_to_pdf_via_libreoffice() {
-    let reg = Registry::new();
+    let reg = registry();
     if reg.resolve("txt", "docx").unwrap().1.is_none() {
         return;
     }
@@ -155,6 +173,11 @@ async fn document_docx_to_pdf_via_libreoffice() {
     convert(&docx, "pdf", &pdf).await.unwrap();
     let head = std::fs::read(&pdf).unwrap();
     assert!(head.starts_with(b"%PDF"));
+
+    // PDF -> DOCX (LibreOffice, filtr importu PDF)
+    let from_pdf = d.join("z_pdf.docx");
+    convert(&pdf, "docx", &from_pdf).await.unwrap();
+    assert!(std::fs::read(&from_pdf).unwrap().starts_with(b"PK"));
 
     // PDF -> tekst i PDF -> obrazy (Poppler)
     if have("pdftotext") {
@@ -210,7 +233,7 @@ async fn cancel_stops_long_ffmpeg_job() {
     }
     let d = workdir("cancel");
     assert!(
-        Command::new("ffmpeg")
+        Command::new(engine("ffmpeg").unwrap())
             .args([
                 "-hide_banner",
                 "-loglevel",
@@ -227,7 +250,7 @@ async fn cancel_stops_long_ffmpeg_job() {
     );
     let input = d.join("dlugi.mp4");
     let output = d.join("dlugi.webm");
-    let reg = Registry::new();
+    let reg = registry();
     let (engine, program) = reg.resolve("mp4", "webm").unwrap();
     let req = ConvertRequest {
         job_id: "cancel".into(),

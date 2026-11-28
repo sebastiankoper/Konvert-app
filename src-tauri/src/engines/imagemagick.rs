@@ -40,6 +40,7 @@ impl Engine for ImageMagick {
             &["magick", "convert"]
         };
         find_program(
+            &["imagemagick/magick"],
             names,
             &[
                 "/opt/homebrew/bin/magick",

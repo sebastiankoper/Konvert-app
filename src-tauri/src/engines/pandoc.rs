@@ -27,6 +27,7 @@ impl Engine for Pandoc {
     }
     fn detect(&self) -> Option<PathBuf> {
         find_program(
+            &["pandoc/pandoc"],
             &["pandoc"],
             &[
                 "/opt/homebrew/bin/pandoc",

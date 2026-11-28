@@ -13,6 +13,8 @@ static SETS: &[ConversionSet] = &[
     set(DOC_IN, DOC_OUT),
     set(SHEET_IN, SHEET_OUT),
     set(PRES_IN, PRES_OUT),
+    // PDF otwierany jako dokument tekstowy (filtr writer_pdf_import)
+    set(&["pdf"], &["docx", "odt", "rtf", "doc"]),
 ];
 
 pub struct LibreOffice;
@@ -29,9 +31,12 @@ impl Engine for LibreOffice {
     }
     fn detect(&self) -> Option<PathBuf> {
         find_program(
+            // w Windows soffice.com czeka na zakończenie konwersji, soffice.exe nie zawsze
+            &["libreoffice/program/soffice.com", "libreoffice/program/soffice"],
             &["soffice", "libreoffice"],
             &[
                 "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+                "%ProgramFiles%\\LibreOffice\\program\\soffice.com",
                 "%ProgramFiles%\\LibreOffice\\program\\soffice.exe",
                 "%ProgramFiles(x86)%\\LibreOffice\\program\\soffice.exe",
                 "/opt/libreoffice/program/soffice",
@@ -67,7 +72,12 @@ impl Engine for LibreOffice {
 
         let mut p = CommandPlan::new(program)
             .arg(format!("-env:UserInstallation={}", file_url(&profile)))
-            .args(["--headless", "--norestore", "--nolockcheck", "--convert-to"])
+            .args(["--headless", "--norestore", "--nolockcheck"]);
+        if req.from == "pdf" {
+            p = p.arg("--infilter=writer_pdf_import");
+        }
+        p = p
+            .arg("--convert-to")
             .arg(convert_to_spec(&req.from, &req.to))
             .arg("--outdir")
             .arg(&out_dir)
@@ -99,11 +109,18 @@ pub fn convert_to_spec(from: &str, to: &str) -> String {
 
 fn file_url(p: &Path) -> String {
     let s = p.to_string_lossy().replace('\\', "/");
-    let s = s.replace(' ', "%20");
-    if s.starts_with('/') {
-        format!("file://{s}")
+    let mut enc = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"/:-_.~".contains(&b) {
+            enc.push(b as char);
+        } else {
+            enc.push_str(&format!("%{b:02X}"));
+        }
+    }
+    if enc.starts_with('/') {
+        format!("file://{enc}")
     } else {
-        format!("file:///{s}")
+        format!("file:///{enc}")
     }
 }
 
@@ -133,6 +150,14 @@ mod tests {
             }
             _ => panic!("brak przeniesienia wyniku"),
         }
+    }
+
+    #[test]
+    fn file_url_encodes_windows_paths() {
+        assert_eq!(
+            file_url(Path::new("C:\\Users\\Łukasz K\\tmp")),
+            "file:///C:/Users/%C5%81ukasz%20K/tmp"
+        );
     }
 
     #[test]

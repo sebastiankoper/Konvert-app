@@ -33,6 +33,7 @@ impl Engine for Ffmpeg {
     }
     fn detect(&self) -> Option<PathBuf> {
         find_program(
+            &["ffmpeg/ffmpeg"],
             &["ffmpeg"],
             &[
                 "/opt/homebrew/bin/ffmpeg",

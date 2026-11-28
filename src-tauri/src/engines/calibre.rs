@@ -25,6 +25,7 @@ impl Engine for Calibre {
     }
     fn detect(&self) -> Option<PathBuf> {
         find_program(
+            &["calibre/ebook-convert"],
             &["ebook-convert"],
             &[
                 "/Applications/calibre.app/Contents/MacOS/ebook-convert",

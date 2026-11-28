@@ -1,0 +1,182 @@
+<#
+.SYNOPSIS
+  Pobiera silniki konwersji dla Windows do src-tauri/engines, skąd trafiają do instalatora.
+
+.DESCRIPTION
+  Układ katalogu wynikowego (tego oczekuje aplikacja, zob. engines/*.rs):
+    engines/ffmpeg/ffmpeg.exe
+    engines/imagemagick/magick.exe
+    engines/pandoc/pandoc.exe
+    engines/poppler/pdftoppm.exe, pdftotext.exe
+    engines/libreoffice/program/soffice.com
+    engines/calibre/ebook-convert.exe
+
+  Uruchom przed `npm run tauri build` na Windows:
+    pwsh ./scripts/fetch-engines.ps1
+#>
+param(
+  [string]$Dest = (Join-Path $PSScriptRoot '..\src-tauri\engines'),
+  [switch]$SkipLibreOffice,
+  [switch]$SkipCalibre,
+  [switch]$Force
+)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'   # przyspiesza Invoke-WebRequest
+
+$Dest = [IO.Path]::GetFullPath($Dest)
+$Tmp = Join-Path ([IO.Path]::GetTempPath()) 'konvert-engines'
+New-Item -ItemType Directory -Force -Path $Dest, $Tmp | Out-Null
+
+$Headers = @{ 'User-Agent' = 'konvert-build' }
+if ($env:GITHUB_TOKEN) { $Headers.Authorization = "Bearer $env:GITHUB_TOKEN" }
+
+function Get-GitHubAsset([string]$Repo, [string]$Pattern) {
+  $rel = Invoke-RestMethod "https://api.github.com/repos/$Repo/releases/latest" -Headers $Headers
+  $asset = $rel.assets | Where-Object { $_.name -match $Pattern } | Select-Object -First 1
+  if (-not $asset) { throw "Nie znaleziono pliku pasującego do '$Pattern' w $Repo ($($rel.tag_name))" }
+  Write-Host "  $Repo $($rel.tag_name): $($asset.name)"
+  return $asset.browser_download_url
+}
+
+function Save-File([string]$Url, [string]$Name) {
+  $out = Join-Path $Tmp $Name
+  if (-not (Test-Path $out)) {
+    Write-Host "  pobieram $Url"
+    Invoke-WebRequest -Uri $Url -OutFile $out -Headers @{ 'User-Agent' = 'konvert-build' } -MaximumRetryCount 3 -RetryIntervalSec 5
+  }
+  return $out
+}
+
+function Expand-Any([string]$Archive, [string]$To) {
+  if (Test-Path $To) { Remove-Item -Recurse -Force $To }
+  New-Item -ItemType Directory -Force -Path $To | Out-Null
+  if ($Archive -match '\.zip$') {
+    Expand-Archive -Path $Archive -DestinationPath $To -Force
+  } else {
+    & 7z x -y "-o$To" $Archive | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "7z nie rozpakował $Archive" }
+  }
+}
+
+# Instalacja administracyjna MSI = samo rozpakowanie plików, bez instalowania w systemie.
+function Expand-Msi([string]$Msi, [string]$To) {
+  if (Test-Path $To) { Remove-Item -Recurse -Force $To }
+  $p = Start-Process msiexec.exe -ArgumentList @('/a', "`"$Msi`"", '/qn', "TARGETDIR=`"$To`"") -Wait -PassThru
+  if ($p.ExitCode -ne 0) { throw "msiexec /a zakończył się kodem $($p.ExitCode) dla $Msi" }
+}
+
+function Find-File([string]$Root, [string]$Name) {
+  $f = Get-ChildItem -Path $Root -Recurse -Filter $Name -File | Select-Object -First 1
+  if (-not $f) { throw "Nie znaleziono $Name w $Root" }
+  return $f
+}
+
+function Engine-Done([string]$Name, [string]$Check) {
+  return (-not $Force) -and (Test-Path (Join-Path $Dest "$Name\$Check"))
+}
+
+function Copy-Dir([string]$From, [string]$Name) {
+  $target = Join-Path $Dest $Name
+  if (Test-Path $target) { Remove-Item -Recurse -Force $target }
+  New-Item -ItemType Directory -Force -Path $target | Out-Null
+  Copy-Item -Path (Join-Path $From '*') -Destination $target -Recurse -Force
+  return $target
+}
+
+# --- FFmpeg (audio/wideo) ---------------------------------------------------
+if (-not (Engine-Done 'ffmpeg' 'ffmpeg.exe')) {
+  Write-Host 'FFmpeg'
+  $zip = Save-File 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip' 'ffmpeg.zip'
+  Expand-Any $zip "$Tmp\ffmpeg"
+  $exe = Find-File "$Tmp\ffmpeg" 'ffmpeg.exe'
+  $t = Join-Path $Dest 'ffmpeg'
+  New-Item -ItemType Directory -Force -Path $t | Out-Null
+  Copy-Item $exe.FullName $t -Force
+  Get-ChildItem "$Tmp\ffmpeg" -Recurse -Filter 'LICENSE*' | Select-Object -First 1 | Copy-Item -Destination $t
+}
+
+# --- ImageMagick (obrazy) ---------------------------------------------------
+if (-not (Engine-Done 'imagemagick' 'magick.exe')) {
+  Write-Host 'ImageMagick'
+  $url = $null
+  try {
+    $page = Invoke-WebRequest 'https://imagemagick.org/archive/binaries/' -UseBasicParsing -Headers @{ 'User-Agent' = 'konvert-build' }
+    $names = [regex]::Matches($page.Content, 'ImageMagick-7[0-9.\-]+-portable-Q16-x64\.zip') | ForEach-Object Value | Sort-Object -Unique
+    if ($names) {
+      $latest = $names | Sort-Object { [version](($_ -replace '^ImageMagick-', '' -replace '-portable.*$', '') -replace '-', '.') } | Select-Object -Last 1
+      $url = "https://imagemagick.org/archive/binaries/$latest"
+    }
+  } catch { Write-Host "  imagemagick.org niedostępne: $_" }
+  if (-not $url) { $url = Get-GitHubAsset 'ImageMagick/ImageMagick' 'portable-Q16-x64\.(zip|7z)$' }
+  $arc = Save-File $url ("imagemagick" + [IO.Path]::GetExtension($url))
+  Expand-Any $arc "$Tmp\imagemagick"
+  $exe = Find-File "$Tmp\imagemagick" 'magick.exe'
+  Copy-Dir $exe.DirectoryName 'imagemagick' | Out-Null
+}
+
+# --- Pandoc (Markdown, HTML, LaTeX...) --------------------------------------
+if (-not (Engine-Done 'pandoc' 'pandoc.exe')) {
+  Write-Host 'Pandoc'
+  $zip = Save-File (Get-GitHubAsset 'jgm/pandoc' 'windows-x86_64\.zip$') 'pandoc.zip'
+  Expand-Any $zip "$Tmp\pandoc"
+  $exe = Find-File "$Tmp\pandoc" 'pandoc.exe'
+  Copy-Dir $exe.DirectoryName 'pandoc' | Out-Null
+}
+
+# --- Poppler (PDF -> obrazy/tekst) ------------------------------------------
+if (-not (Engine-Done 'poppler' 'pdftoppm.exe')) {
+  Write-Host 'Poppler'
+  $zip = Save-File (Get-GitHubAsset 'oschwartz10612/poppler-windows' '^Release-.*\.zip$') 'poppler.zip'
+  Expand-Any $zip "$Tmp\poppler"
+  $exe = Find-File "$Tmp\poppler" 'pdftoppm.exe'
+  Copy-Dir $exe.DirectoryName 'poppler' | Out-Null
+}
+
+# --- LibreOffice (dokumenty, arkusze, prezentacje) --------------------------
+if (-not $SkipLibreOffice -and -not (Engine-Done 'libreoffice' 'program\soffice.com')) {
+  Write-Host 'LibreOffice'
+  $base = 'https://download.documentfoundation.org/libreoffice/stable/'
+  $listing = (Invoke-WebRequest $base -UseBasicParsing -Headers @{ 'User-Agent' = 'konvert-build' }).Content
+  $ver = [regex]::Matches($listing, 'href="(\d+\.\d+\.\d+)/"') | ForEach-Object { $_.Groups[1].Value } |
+    Sort-Object { [version]$_ } | Select-Object -Last 1
+  if (-not $ver) { throw 'Nie ustalono wersji LibreOffice' }
+  Write-Host "  wersja $ver"
+  $msi = Save-File "$base$ver/win/x86_64/LibreOffice_${ver}_Win_x86-64.msi" 'libreoffice.msi'
+  Expand-Msi $msi "$Tmp\lo"
+  $com = Find-File "$Tmp\lo" 'soffice.com'
+  $root = Split-Path $com.DirectoryName -Parent     # katalog nad program\
+  $t = Copy-Dir $root 'libreoffice'
+  # Pomoc i szablony nie są potrzebne do konwersji
+  foreach ($junk in @('help', 'readmes')) {
+    $p = Join-Path $t $junk
+    if (Test-Path $p) { Remove-Item -Recurse -Force $p }
+  }
+}
+
+# --- Calibre (e-booki) ------------------------------------------------------
+if (-not $SkipCalibre -and -not (Engine-Done 'calibre' 'ebook-convert.exe')) {
+  Write-Host 'Calibre'
+  $ver = (Invoke-WebRequest 'https://code.calibre-ebook.com/latest' -UseBasicParsing -Headers @{ 'User-Agent' = 'konvert-build' }).Content.Trim()
+  if ($ver -notmatch '^\d+\.\d+\.\d+$') { throw "Nieoczekiwana wersja Calibre: '$ver'" }
+  Write-Host "  wersja $ver"
+  $msi = Save-File "https://download.calibre-ebook.com/$ver/calibre-64bit-$ver.msi" 'calibre.msi'
+  Expand-Msi $msi "$Tmp\calibre"
+  $exe = Find-File "$Tmp\calibre" 'ebook-convert.exe'
+  Copy-Dir $exe.DirectoryName 'calibre' | Out-Null
+}
+
+# --- Podsumowanie -----------------------------------------------------------
+Write-Host ''
+Write-Host "Silniki w $Dest"
+Get-ChildItem $Dest -Directory | ForEach-Object {
+  $mb = [math]::Round(((Get-ChildItem $_.FullName -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
+  Write-Host ("  {0,-12} {1,8} MB" -f $_.Name, $mb)
+}
+
+# Szybki test, czy programy się uruchamiają
+& (Join-Path $Dest 'ffmpeg\ffmpeg.exe') -hide_banner -version | Select-Object -First 1
+& (Join-Path $Dest 'imagemagick\magick.exe') -version | Select-Object -First 1
+& (Join-Path $Dest 'pandoc\pandoc.exe') --version | Select-Object -First 1
+& (Join-Path $Dest 'poppler\pdftoppm.exe') -v 2>&1 | Select-Object -First 1
+

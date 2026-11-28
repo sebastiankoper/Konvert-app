@@ -15,6 +15,8 @@ pub struct EngineStatus {
     pub path: Option<String>,
     pub homepage: &'static str,
     pub conversion_count: usize,
+    /// Program pochodzi z instalatora aplikacji (a nie z systemu).
+    pub bundled: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -69,6 +71,7 @@ impl Registry {
                     path: path.map(|p| p.display().to_string()),
                     homepage: e.homepage(),
                     conversion_count: pairs_of(e.as_ref()).len(),
+                    bundled: path.is_some_and(|p| crate::engines::is_bundled(p)),
                 }
             })
             .collect()

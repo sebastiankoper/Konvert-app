@@ -175,8 +175,37 @@ pub fn all_engines() -> Vec<Box<dyn Engine>> {
     ]
 }
 
-/// Szuka programu: najpierw w PATH, potem w typowych miejscach instalacji.
-pub fn find_program(names: &[&str], extra_locations: &[&str]) -> Option<PathBuf> {
+static BUNDLED_ROOTS: std::sync::RwLock<Vec<PathBuf>> = std::sync::RwLock::new(Vec::new());
+
+/// Ustawia katalogi z silnikami dołączonymi do aplikacji (np. `<zasoby>/engines`).
+pub fn set_bundled_roots(roots: Vec<PathBuf>) {
+    *BUNDLED_ROOTS.write().unwrap() = roots;
+}
+
+/// Szuka programu dołączonego do aplikacji. `rel` to ścieżka względem katalogu
+/// silników, bez `.exe` (dodawane automatycznie w Windows, chyba że podano inne rozszerzenie).
+pub fn find_bundled(rels: &[&str]) -> Option<PathBuf> {
+    let roots = BUNDLED_ROOTS.read().unwrap();
+    for root in roots.iter() {
+        for rel in rels {
+            let mut p = root.join(rel);
+            if p.extension().is_none() && !std::env::consts::EXE_SUFFIX.is_empty() {
+                p.set_extension(std::env::consts::EXE_EXTENSION);
+            }
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// Szuka programu: najpierw wśród silników dołączonych do aplikacji,
+/// potem w PATH, na końcu w typowych miejscach instalacji.
+pub fn find_program(bundled: &[&str], names: &[&str], extra_locations: &[&str]) -> Option<PathBuf> {
+    if let Some(p) = find_bundled(bundled) {
+        return Some(p);
+    }
     for name in names {
         if let Ok(p) = which::which(name) {
             return Some(p);
@@ -189,6 +218,11 @@ pub fn find_program(names: &[&str], extra_locations: &[&str]) -> Option<PathBuf>
         }
     }
     None
+}
+
+/// Czy program pochodzi z paczki aplikacji.
+pub fn is_bundled(path: &Path) -> bool {
+    BUNDLED_ROOTS.read().unwrap().iter().any(|r| path.starts_with(r))
 }
 
 /// Rozwija `%ZMIENNA%` (Windows) w ścieżkach typowych lokalizacji.

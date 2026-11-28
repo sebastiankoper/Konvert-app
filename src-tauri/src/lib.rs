@@ -11,7 +11,7 @@ use registry::{EngineStatus, Registry, TargetOption};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -85,13 +85,35 @@ fn cancel_job(state: State<'_, Arc<JobManager>>, id: String) -> bool {
     state.cancel(&id)
 }
 
+/// Katalogi, w których szukamy silników dołączonych do aplikacji.
+fn bundled_roots(app: &tauri::App) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(dir) = std::env::var("KONVERT_ENGINES_DIR") {
+        roots.push(PathBuf::from(dir));
+    }
+    if let Ok(res) = app.path().resource_dir() {
+        roots.push(res.join("engines"));
+    }
+    // wersja przenośna: katalog `engines` obok pliku wykonywalnego
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())) {
+        roots.push(dir.join("engines"));
+    }
+    if cfg!(debug_assertions) {
+        roots.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("engines"));
+    }
+    roots
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let manager = Arc::new(JobManager::new(Registry::new()));
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .manage(manager)
+        .setup(|app| {
+            engines::set_bundled_roots(bundled_roots(app));
+            app.manage(Arc::new(JobManager::new(Registry::new())));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             list_engines,
             redetect_engines,

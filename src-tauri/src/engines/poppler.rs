@@ -16,7 +16,7 @@ fn locations(bin: &str) -> Vec<String> {
 fn detect_bin(bin: &str) -> Option<PathBuf> {
     let locs = locations(bin);
     let refs: Vec<&str> = locs.iter().map(String::as_str).collect();
-    find_program(&[bin], &refs)
+    find_program(&[&format!("poppler/{bin}")], &[bin], &refs)
 }
 
 pub struct PdfToPpm;
