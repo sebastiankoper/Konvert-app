@@ -54,7 +54,15 @@ impl Engine for Pandoc {
     }
 
     fn plan(&self, program: &Path, req: &ConvertRequest) -> anyhow::Result<Plan> {
-        let p = CommandPlan::new(program)
+        let mut p = CommandPlan::new(program);
+        // --sandbox: Pandoc czyta tylko plik wejściowy i nie łączy się z siecią
+        // (np. nie pobiera obrazków wskazanych adresem URL). Tylko dla wersji
+        // z paczki: oficjalne buildy mają wbudowane pliki danych, a pakiety
+        // dystrybucji Linuksa czytają je z dysku, co sandbox blokuje.
+        if is_bundled(program) {
+            p = p.arg("--sandbox");
+        }
+        let p = p
             .arg("-f")
             .arg(reader(&req.from))
             .arg("-t")

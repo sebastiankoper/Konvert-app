@@ -51,6 +51,14 @@ Dołączone programy są niezależnymi narzędziami na własnych licencjach (m.i
 FFmpeg, Pandoc, Poppler i Calibre, MPL dla LibreOffice, licencja ImageMagick); ich
 licencje leżą w odpowiednich katalogach `engines/`.
 
+## Prywatność
+
+Konwersja odbywa się w całości na komputerze użytkownika: pliki nigdy nie są
+wysyłane do sieci. Jedyne połączenie, które aplikacja nawiązuje sama, to
+sprawdzenie aktualizacji (pobranie `latest.json` z wydań na GitHubie, bez żadnych
+danych o plikach). Można je wyłączyć opcją „Sprawdzaj przy uruchomieniu”.
+Pandoc z paczki działa w trybie `--sandbox`, więc nie pobiera obrazków z adresów URL.
+
 ## Uruchomienie dla programisty
 
 Wymagania: Node.js 20+, Rust (stable) oraz [zależności systemowe Tauri](https://tauri.app/start/prerequisites/).

@@ -151,7 +151,10 @@ function App() {
       ),
     );
 
-  const availableEngines = engines.filter((e) => e.available).length;
+  // Wersja z silnikami w zestawie: pokazujemy tylko to, co naprawdę działa.
+  const bundledBuild = engines.some((e) => e.bundled);
+  const shownEngines = bundledBuild ? engines.filter((e) => e.available) : engines;
+  const availableEngines = shownEngines.filter((e) => e.available).length;
 
   return (
     <div className="app">
@@ -166,7 +169,7 @@ function App() {
         <div className="top-actions">
           {updater.button}
           <button className="ghost" onClick={() => setShowEngines((v) => !v)}>
-            Silniki {availableEngines}/{engines.length}
+            {bundledBuild ? `Silniki (${availableEngines})` : `Silniki ${availableEngines}/${engines.length}`}
           </button>
         </div>
       </header>
@@ -175,7 +178,8 @@ function App() {
 
       {showEngines && (
         <EnginesPanel
-          engines={engines}
+          engines={shownEngines}
+          bundled={bundledBuild}
           onRefresh={async () => {
             setEngines(await api.redetectEngines());
             // odśwież dostępne formaty dla plików w kolejce
@@ -279,6 +283,7 @@ function App() {
                 onRemove={() => remove(i.key)}
                 onCancel={() => i.jobId && api.cancelJob(i.jobId)}
                 onRetry={() => convert([i])}
+                hideUnavailable={bundledBuild}
               />
             ))}
           </ul>
@@ -318,15 +323,19 @@ function QueueRow({
   onRemove,
   onCancel,
   onRetry,
+  hideUnavailable,
 }: {
   item: QueueItem;
   onTarget: (t: string) => void;
   onRemove: () => void;
   onCancel: () => void;
   onRetry: () => void;
+  hideUnavailable: boolean;
 }) {
   const active = isActive(item);
-  const groups = groupByCategory(item.targets.filter((t) => t.format !== item.ext));
+  const groups = groupByCategory(
+    item.targets.filter((t) => t.format !== item.ext && (t.available || !hideUnavailable)),
+  );
   const pct = item.progress != null ? Math.round(item.progress * 100) : null;
   const indeterminate = item.status === "running" && (pct === null || pct === 0);
 
@@ -404,20 +413,31 @@ function QueueRow({
   );
 }
 
-function EnginesPanel({ engines, onRefresh }: { engines: EngineStatus[]; onRefresh: () => void }) {
+function EnginesPanel({
+  engines,
+  bundled,
+  onRefresh,
+}: {
+  engines: EngineStatus[];
+  bundled: boolean;
+  onRefresh: () => void;
+}) {
   return (
     <section className="engines">
       <div className="engines-head">
         <div>
           <strong>Silniki konwersji</strong>
           <p className="muted">
-            Konvert korzysta z darmowych programów zainstalowanych w systemie. Zainstaluj brakujące, aby odblokować więcej
-            formatów, a potem kliknij „Wykryj ponownie”.
+            {bundled
+              ? "Wszystkie silniki są wbudowane w Konvert i działają na Twoim komputerze. Nie musisz niczego instalować."
+              : "Konvert korzysta z darmowych programów zainstalowanych w systemie. Zainstaluj brakujące, aby odblokować więcej formatów, a potem kliknij „Wykryj ponownie”."}
           </p>
         </div>
-        <button className="ghost" onClick={onRefresh}>
-          Wykryj ponownie
-        </button>
+        {!bundled && (
+          <button className="ghost" onClick={onRefresh}>
+            Wykryj ponownie
+          </button>
+        )}
       </div>
       <ul>
         {engines.map((e) => (
@@ -426,7 +446,7 @@ function EnginesPanel({ engines, onRefresh }: { engines: EngineStatus[]; onRefre
             <span className="engine-name">{e.name}</span>
             <span className="muted">{pluralConversions(e.conversionCount)}</span>
             <span className="engine-path" title={e.path ?? undefined}>
-              {!e.available ? "nie znaleziono" : e.path === "builtin" || e.bundled ? "w zestawie z aplikacją" : e.path}
+              {!e.available ? "nie znaleziono" : e.path === "builtin" || e.bundled ? "wbudowany" : e.path}
             </span>
             {!e.available && e.homepage && (
               <a

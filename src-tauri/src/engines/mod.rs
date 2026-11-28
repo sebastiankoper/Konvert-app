@@ -222,7 +222,11 @@ pub fn find_program(bundled: &[&str], names: &[&str], extra_locations: &[&str]) 
 
 /// Czy program pochodzi z paczki aplikacji.
 pub fn is_bundled(path: &Path) -> bool {
-    BUNDLED_ROOTS.read().unwrap().iter().any(|r| path.starts_with(r))
+    BUNDLED_ROOTS
+        .read()
+        .unwrap()
+        .iter()
+        .any(|r| path.starts_with(r))
 }
 
 /// Rozwija `%ZMIENNA%` (Windows) w ścieżkach typowych lokalizacji.

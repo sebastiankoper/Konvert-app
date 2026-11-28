@@ -12,10 +12,37 @@ type State =
   | { kind: "installing" }
   | { kind: "error"; message: string };
 
+const AUTO_KEY = "konvert.autoUpdateCheck";
+
+function readAuto(): boolean {
+  try {
+    return localStorage.getItem(AUTO_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
 /** Przycisk „Aktualizacje” w nagłówku i baner, gdy jest nowa wersja. */
 export function useUpdater() {
   const [state, setState] = useState<State>({ kind: "idle" });
   const [version, setVersion] = useState("");
+  const [auto, setAuto] = useState(readAuto);
+
+  const toggleAuto = (v: boolean) => {
+    setAuto(v);
+    try {
+      localStorage.setItem(AUTO_KEY, v ? "1" : "0");
+    } catch {
+      /* brak dostępu do pamięci – ustawienie tylko na tę sesję */
+    }
+  };
+
+  const autoToggle = (
+    <label className="auto-toggle">
+      <input type="checkbox" checked={auto} onChange={(e) => toggleAuto(e.target.checked)} />
+      Sprawdzaj przy uruchomieniu
+    </label>
+  );
 
   const runCheck = useCallback(async (silent: boolean) => {
     if (!silent) setState({ kind: "checking" });
@@ -31,7 +58,7 @@ export function useUpdater() {
 
   useEffect(() => {
     getVersion().then(setVersion).catch(() => {});
-    runCheck(true);
+    if (readAuto()) runCheck(true);
   }, [runCheck]);
 
   const install = async (update: Update) => {
@@ -74,6 +101,7 @@ export function useUpdater() {
           {state.update.body && <p className="muted notes">{state.update.body}</p>}
         </div>
         <div className="update-actions">
+          {autoToggle}
           <button className="ghost" onClick={() => setState({ kind: "idle" })}>
             Później
           </button>
@@ -106,9 +134,12 @@ export function useUpdater() {
     banner = (
       <div className="update-banner">
         <span>Masz najnowszą wersję {version}.</span>
-        <button className="ghost small" onClick={() => setState({ kind: "idle" })}>
-          OK
-        </button>
+        <div className="update-actions">
+          {autoToggle}
+          <button className="ghost small" onClick={() => setState({ kind: "idle" })}>
+            OK
+          </button>
+        </div>
       </div>
     );
   } else if (state.kind === "error") {

@@ -590,7 +590,8 @@ select:disabled {
 
 .update-actions {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 12px;
 }
 
 .error-banner {
@@ -632,4 +633,17 @@ select:disabled {
     transition: none !important;
     animation: none !important;
   }
+}
+
+.auto-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.auto-toggle input {
+  accent-color: var(--accent);
 }

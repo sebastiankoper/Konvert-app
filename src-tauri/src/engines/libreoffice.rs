@@ -32,7 +32,10 @@ impl Engine for LibreOffice {
     fn detect(&self) -> Option<PathBuf> {
         find_program(
             // w Windows soffice.com czeka na zakończenie konwersji, soffice.exe nie zawsze
-            &["libreoffice/program/soffice.com", "libreoffice/program/soffice"],
+            &[
+                "libreoffice/program/soffice.com",
+                "libreoffice/program/soffice",
+            ],
             &["soffice", "libreoffice"],
             &[
                 "/Applications/LibreOffice.app/Contents/MacOS/soffice",

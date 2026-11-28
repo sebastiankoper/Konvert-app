@@ -95,7 +95,10 @@ fn bundled_roots(app: &tauri::App) -> Vec<PathBuf> {
         roots.push(res.join("engines"));
     }
     // wersja przenośna: katalog `engines` obok pliku wykonywalnego
-    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())) {
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|p| p.to_path_buf()))
+    {
         roots.push(dir.join("engines"));
     }
     if cfg!(debug_assertions) {
@@ -112,7 +115,8 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             #[cfg(desktop)]
-            app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            app.handle()
+                .plugin(tauri_plugin_updater::Builder::new().build())?;
             engines::set_bundled_roots(bundled_roots(app));
             app.manage(Arc::new(JobManager::new(Registry::new())));
             Ok(())
