@@ -157,10 +157,15 @@ if (-not $SkipLibreOffice -and -not (Engine-Done 'libreoffice' 'program\soffice.
 # --- Calibre (e-booki) ------------------------------------------------------
 if (-not $SkipCalibre -and -not (Engine-Done 'calibre' 'ebook-convert.exe')) {
   Write-Host 'Calibre'
-  $ver = (Invoke-WebRequest 'https://code.calibre-ebook.com/latest' -UseBasicParsing -Headers @{ 'User-Agent' = 'konvert-build' }).Content.Trim()
-  if ($ver -notmatch '^\d+\.\d+\.\d+$') { throw "Nieoczekiwana wersja Calibre: '$ver'" }
-  Write-Host "  wersja $ver"
-  $msi = Save-File "https://download.calibre-ebook.com/$ver/calibre-64bit-$ver.msi" 'calibre.msi'
+  # Instalatory Calibre są w wydaniach na GitHubie; serwer calibre-ebook.com jako zapas.
+  try {
+    $url = Get-GitHubAsset 'kovidgoyal/calibre' '^calibre-64bit-[\d.]+\.msi$'
+  } catch {
+    $rel = Invoke-RestMethod 'https://api.github.com/repos/kovidgoyal/calibre/releases/latest' -Headers $Headers
+    $ver = $rel.tag_name.TrimStart('v')
+    $url = "https://download.calibre-ebook.com/$ver/calibre-64bit-$ver.msi"
+  }
+  $msi = Save-File $url 'calibre.msi'
   Expand-Msi $msi "$Tmp\calibre"
   $exe = Find-File "$Tmp\calibre" 'ebook-convert.exe'
   Copy-Dir $exe.DirectoryName 'calibre' | Out-Null
