@@ -20,7 +20,7 @@ wykonują sprawdzone, darmowe programy („silniki”), które Konvert wykrywa w
 |---|---|
 | **FFmpeg** | audio: MP3, WAV, FLAC, AAC, M4A, OGG, OPUS, WMA, AIFF · wideo: MP4, MKV, AVI, MOV, WEBM, FLV, WMV, M4V, MPG, TS, 3GP · wideo → GIF · dźwięk z wideo |
 | **ImageMagick** | JPG, PNG, WEBP, AVIF, HEIC, GIF, BMP, TIFF, ICO, SVG, PSD, TGA, RAW (CR2/NEF/ARW/DNG) → obrazy i PDF |
-| **LibreOffice** | DOCX/DOC/ODT/RTF/TXT/HTML, XLSX/XLS/ODS/CSV, PPTX/PPT/ODP ↔ siebie nawzajem i → PDF |
+| **LibreOffice** | DOCX/DOC/ODT/RTF/TXT/HTML, XLSX/XLS/ODS/CSV, PPTX/PPT/ODP ↔ siebie nawzajem i → PDF · PDF → DOCX/ODT/RTF |
 | **Pandoc** | Markdown, HTML, DOCX, ODT, EPUB, reStructuredText, LaTeX, Org, Jupyter, FB2, RTF |
 | **Calibre** | EPUB, MOBI, AZW3, FB2 ↔ siebie nawzajem, → PDF/TXT/DOCX |
 | **Poppler** | PDF → PNG/JPG/TIFF (każda strona osobno), PDF → TXT |
@@ -30,14 +30,26 @@ Razem blisko 700 par konwersji. Dla każdej pary rejestr wybiera najlepszy
 **zainstalowany** silnik (np. DOCX → PDF przez LibreOffice, DOCX → Markdown przez Pandoc).
 Formaty, które wymagają brakującego programu, są widoczne w menu z dopiskiem „wymaga: …”.
 
-### Instalacja silników (na razie ręczna)
+### Silniki w zestawie
 
-- **Windows:** `winget install Gyan.FFmpeg ImageMagick.ImageMagick TheDocumentFoundation.LibreOffice JohnMacFarlane.Pandoc calibre.calibre`
+Instalator dla **Windows** zawiera wszystkie silniki, więc użytkownik niczego nie
+doinstalowuje. Aplikacja szuka programów w tej kolejności: silniki dołączone do
+aplikacji (`<zasoby>/engines`), potem `PATH`, potem typowe miejsca instalacji.
+
+Silniki do paczki pobiera `scripts/fetch-engines.ps1` (uruchamiany automatycznie w CI):
+
+```powershell
+pwsh ./scripts/fetch-engines.ps1        # do src-tauri/engines
+```
+
+Na macOS i Linux silniki są na razie wykrywane w systemie:
+
 - **macOS:** `brew install ffmpeg imagemagick pandoc poppler && brew install --cask libreoffice calibre`
 - **Linux (Debian/Ubuntu):** `sudo apt install ffmpeg imagemagick libreoffice pandoc calibre poppler-utils`
 
-Po instalacji kliknij w aplikacji **Silniki → Wykryj ponownie**. Dołączanie silników
-do instalatora jest w planach.
+Dołączone programy są niezależnymi narzędziami na własnych licencjach (m.in. GPL dla
+FFmpeg, Pandoc, Poppler i Calibre, MPL dla LibreOffice, licencja ImageMagick); ich
+licencje leżą w odpowiednich katalogach `engines/`.
 
 ## Uruchomienie dla programisty
 
@@ -74,7 +86,8 @@ Nowy silnik to jeden plik w `engines/` z implementacją `Engine`
 
 ## Plan
 
-- dołączenie silników do instalatora (bez ręcznej instalacji)
+- silniki w zestawie także dla macOS i Linux
+- podpisany instalator (Smart App Control w Windows 11 blokuje niepodpisane programy)
 - operacje na PDF: łączenie, dzielenie, kompresja (Ghostscript, qpdf), OCR (Tesseract), PDF/A
 - PDF → DOCX wysokiej jakości, archiwa (7-Zip), czcionki, modele 3D
 - XML, zaawansowane ustawienia per format (rozdzielczość, bitrate, przycinanie)

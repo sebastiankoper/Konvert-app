@@ -399,7 +399,7 @@ function EnginesPanel({ engines, onRefresh }: { engines: EngineStatus[]; onRefre
             <span className="engine-name">{e.name}</span>
             <span className="muted">{pluralConversions(e.conversionCount)}</span>
             <span className="engine-path" title={e.path ?? undefined}>
-              {e.available ? (e.path === "builtin" ? "wbudowany" : e.path) : "nie znaleziono"}
+              {!e.available ? "nie znaleziono" : e.path === "builtin" || e.bundled ? "w zestawie z aplikacją" : e.path}
             </span>
             {!e.available && e.homepage && (
               <a

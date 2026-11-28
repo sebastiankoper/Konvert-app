@@ -37,6 +37,7 @@ export interface EngineStatus {
   path: string | null;
   homepage: string;
   conversionCount: number;
+  bundled: boolean;
 }
 
 export type JobStatus = "queued" | "running" | "done" | "error" | "cancelled";
