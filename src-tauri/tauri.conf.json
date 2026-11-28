@@ -40,7 +40,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM0QjdBMTNBMTJDN0Y5RkMKUldUOCtjY1NPcUczeE8zWnVKcWtiUk12bTZkNlpOZ1M3amRFTFdZYTdDRFlhRnVlL0x5WGRrT1oK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDYyOUNDMzFBODQ4Q0E3MjUKUldRbHA0eUVHc09jWWlxemcyenhUeVV2dXBYZUdlRTZNNVZKSHdpZ2xodVloZGp1dHdjcWVITjYK",
       "endpoints": [
         "https://github.com/sebastiankoper/Konvert-app/releases/latest/download/latest.json"
       ],
