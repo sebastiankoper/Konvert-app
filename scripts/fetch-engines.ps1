@@ -179,9 +179,16 @@ if (-not (Engine-Done 'pdf2docx' 'pdf2docx.exe')) {
   & $vpy -m PyInstaller --noconfirm --clean --onedir --console --name pdf2docx `
     --distpath (Join-Path $build 'dist') --workpath (Join-Path $build 'work') --specpath $build `
     --collect-submodules pdf2docx --exclude-module tkinter --exclude-module matplotlib `
+    --exclude-module onnxruntime --exclude-module pymupdf4llm --exclude-module pymupdf_layout `
+    --exclude-module pymupdf.layout --exclude-module networkx --exclude-module sympy --exclude-module pandas `
     (Join-Path $PSScriptRoot 'pdf2docx_konvert.py')
   if ($LASTEXITCODE -ne 0) { throw 'PyInstaller nie zbudował pdf2docx' }
   $t = Copy-Dir (Join-Path $build 'dist\pdf2docx') 'pdf2docx'
+  # OpenCV dołącza własne FFmpeg do wideo (~30 MB); pdf2docx używa tylko obrazów
+  Get-ChildItem $t -Recurse -File -Filter 'opencv_videoio_ffmpeg*.dll' | Remove-Item -Force
+  Write-Host '  największe pliki:'
+  Get-ChildItem $t -Recurse -File | Sort-Object Length -Descending | Select-Object -First 8 |
+    ForEach-Object { Write-Host ("    {0,7:N1} MB  {1}" -f ($_.Length / 1MB), $_.FullName.Substring($t.Length)) }
   # licencje: pdf2docx (MIT), PyMuPDF (AGPL), OpenCV (Apache 2.0) i reszta
   $lic = Join-Path $t 'licencje'
   New-Item -ItemType Directory -Force -Path $lic | Out-Null
@@ -230,3 +237,5 @@ if ($total -gt 1800) { Write-Warning 'Ponad 1,8 GB: makensis (32-bit) może nie 
 & (Join-Path $Dest 'pandoc\pandoc.exe') --version | Select-Object -First 1
 & (Join-Path $Dest 'poppler\pdftoppm.exe') -v 2>&1 | Select-Object -First 1
 
+# pdftoppm -v kończy się kodem różnym od 0, a to nie jest błąd
+exit 0
