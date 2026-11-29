@@ -139,7 +139,7 @@ fn pairs_of(e: &dyn Engine) -> Vec<(&'static str, &'static str)> {
     for s in e.conversions() {
         for a in s.inputs {
             for b in s.outputs {
-                if a != b && !v.contains(&(*a, *b)) {
+                if a != b && e.supports(a, b) && !v.contains(&(*a, *b)) {
                     v.push((*a, *b));
                 }
             }

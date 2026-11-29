@@ -37,6 +37,13 @@ impl Engine for Calibre {
     fn conversions(&self) -> &'static [ConversionSet] {
         SETS
     }
+    /// Z PDF tylko do e-booków: dokumenty z PDF Calibre psuje (zbędne strony, zgubiony układ).
+    fn supports(&self, from: &str, to: &str) -> bool {
+        from != to
+            && IN.contains(&from)
+            && OUT.contains(&to)
+            && (from != "pdf" || EBOOK.contains(&to))
+    }
     fn score(&self, from: &str, to: &str) -> u8 {
         if EBOOK.contains(&from) || EBOOK.contains(&to) {
             90
