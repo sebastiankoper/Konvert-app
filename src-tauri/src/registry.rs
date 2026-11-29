@@ -59,6 +59,11 @@ impl Registry {
         self.detected.get(id).and_then(|p| p.as_ref())
     }
 
+    /// Ścieżka programu silnika o danym identyfikatorze (jeśli wykryty).
+    pub fn program_path(&self, id: &str) -> Option<PathBuf> {
+        self.program(id).cloned()
+    }
+
     pub fn engine_statuses(&self) -> Vec<EngineStatus> {
         self.engines
             .iter()

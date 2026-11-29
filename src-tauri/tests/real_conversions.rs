@@ -31,6 +31,7 @@ async fn convert(input: &Path, to: &str, output: &Path) -> Option<Vec<f32>> {
         from,
         to: to.into(),
         quality: Quality::Low,
+        options: Default::default(),
     };
     let plan = engine.plan(program, &req).unwrap();
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -259,6 +260,7 @@ async fn cancel_stops_long_ffmpeg_job() {
         from: "mp4".into(),
         to: "webm".into(),
         quality: Quality::High,
+        options: Default::default(),
     };
     let plan = engine.plan(program.unwrap(), &req).unwrap();
     let (tx, rx) = tokio::sync::watch::channel(false);

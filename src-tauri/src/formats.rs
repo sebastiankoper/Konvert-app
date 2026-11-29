@@ -19,6 +19,9 @@ pub enum Category {
     Ebook,
     Markup,
     Data,
+    Archive,
+    Font,
+    Subtitle,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -111,6 +114,20 @@ pub static FORMATS: &[FormatInfo] = &[
     f("json", "JSON", Data),
     f("yaml", "YAML", Data),
     f("toml", "TOML", Data),
+    // Archiwa
+    f("zip", "ZIP", Archive),
+    f("7z", "7-Zip (7Z)", Archive),
+    f("rar", "RAR", Archive),
+    f("tar", "TAR", Archive),
+    // Czcionki
+    f("ttf", "TrueType (TTF)", Font),
+    f("otf", "OpenType (OTF)", Font),
+    f("woff", "WOFF", Font),
+    f("woff2", "WOFF2", Font),
+    // Napisy
+    f("srt", "SubRip (SRT)", Subtitle),
+    f("vtt", "WebVTT (VTT)", Subtitle),
+    f("ass", "Advanced SubStation (ASS)", Subtitle),
 ];
 
 /// Ujednolica aliasy rozszerzeń.
@@ -127,6 +144,7 @@ pub fn normalize_ext(ext: &str) -> String {
         "mpeg" => "mpg".into(),
         "oga" => "ogg".into(),
         "text" => "txt".into(),
+        "ssa" => "ass".into(),
         _ => e,
     }
 }

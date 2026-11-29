@@ -12,11 +12,14 @@ use std::path::{Path, PathBuf};
 pub mod calibre;
 pub mod data;
 pub mod ffmpeg;
+pub mod fonts;
 pub mod imagemagick;
 pub mod libreoffice;
 pub mod pandoc;
 pub mod pdf2docx;
 pub mod poppler;
+pub mod sevenzip;
+pub mod tools;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -38,6 +41,54 @@ impl Quality {
     }
 }
 
+/// Szczegółowe ustawienia konwersji (rozwijane „Ustawienia” przy pliku i zestawy).
+/// Wszystkie pola są opcjonalne; silnik bierze pod uwagę tylko te, które go dotyczą.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Options {
+    // --- wideo i audio ---
+    /// Maksymalna wysokość obrazu wideo (np. 720, 1080); nie powiększamy.
+    pub height: Option<u32>,
+    /// Początek i koniec fragmentu w sekundach.
+    pub trim_start: Option<f64>,
+    pub trim_end: Option<f64>,
+    /// Docelowy maksymalny rozmiar pliku wynikowego w MB (wideo: dobór przepływności, PDF: kompresja).
+    pub max_mb: Option<f64>,
+    /// Przepływność dźwięku w kb/s (np. 320 dla MP3).
+    pub audio_kbps: Option<u32>,
+    /// Klatki z wideo: co ile sekund jedna klatka.
+    pub frame_every: Option<f64>,
+    // --- obrazy ---
+    /// Dłuższy bok w pikselach (tylko zmniejszanie).
+    pub max_side: Option<u32>,
+    /// Skala w procentach.
+    pub scale_percent: Option<u32>,
+    /// Maksymalna waga pliku w KB (JPG i WebP).
+    pub max_kb: Option<u32>,
+    /// Jakość 1–100 (JPG, WebP, AVIF).
+    pub image_quality: Option<u8>,
+    /// Usuń metadane: lokalizację GPS, dane aparatu.
+    pub strip_metadata: bool,
+    /// Tekst znaku wodnego w prawym dolnym rogu.
+    pub watermark: Option<String>,
+    /// Odcienie szarości (zdjęcia i PDF, np. skan do urzędu).
+    pub grayscale: bool,
+    // --- PDF ---
+    /// Strony, np. „1-3,5” (PDF → obrazy).
+    pub pages: Option<String>,
+    /// Rozdzielczość w DPI (PDF → obrazy).
+    pub dpi: Option<u32>,
+    /// Wynik PDF w formacie archiwalnym PDF/A-2b.
+    pub pdfa: bool,
+}
+
+impl Options {
+    /// Czy wynik PDF wymaga obróbki Ghostscriptem (PDF/A, kompresja, szarość).
+    pub fn needs_pdf_post(&self) -> bool {
+        self.pdfa || self.max_mb.is_some() || self.grayscale
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ConvertRequest {
     pub job_id: String,
@@ -46,6 +97,27 @@ pub struct ConvertRequest {
     pub from: String,
     pub to: String,
     pub quality: Quality,
+    pub options: Options,
+}
+
+impl ConvertRequest {
+    /// Żądanie z domyślnymi ustawieniami (testy, proste wywołania).
+    pub fn simple(
+        input: impl Into<PathBuf>,
+        output: impl Into<PathBuf>,
+        from: &str,
+        to: &str,
+    ) -> Self {
+        Self {
+            job_id: "1".into(),
+            input: input.into(),
+            output: output.into(),
+            from: from.into(),
+            to: to.into(),
+            quality: Quality::Medium,
+            options: Options::default(),
+        }
+    }
 }
 
 /// Jak odczytywać postęp z działającego programu.
@@ -55,6 +127,14 @@ pub enum ProgressKind {
     None,
     /// `ffmpeg -progress pipe:1`: czas wyjścia porównywany z czasem trwania wejścia.
     Ffmpeg,
+    /// Jak `Ffmpeg`, ale ze znanym czasem trwania wyniku (np. przycięty fragment).
+    FfmpegFor(f64),
+}
+
+impl ProgressKind {
+    pub fn is_ffmpeg(&self) -> bool {
+        matches!(self, ProgressKind::Ffmpeg | ProgressKind::FfmpegFor(_))
+    }
 }
 
 /// Krok wykonywany po zakończeniu programu.
@@ -82,6 +162,8 @@ pub struct CommandPlan {
     /// ponownie (`retries` razy). LibreOffice potrafi rzadko zawiesić się w trybie headless.
     pub timeout_secs: Option<u64>,
     pub retries: u8,
+    /// Katalog roboczy programu.
+    pub cwd: Option<PathBuf>,
 }
 
 impl CommandPlan {
@@ -94,6 +176,7 @@ impl CommandPlan {
             prepare_dirs: Vec::new(),
             timeout_secs: None,
             retries: 0,
+            cwd: None,
         }
     }
 
@@ -122,15 +205,38 @@ impl CommandPlan {
 
 pub type NativeFn = Box<dyn FnOnce() -> anyhow::Result<()> + Send>;
 
+/// Krok łańcucha: program albo funkcja w Ruście.
+pub enum Step {
+    Command(CommandPlan),
+    Native(NativeFn),
+}
+
+impl From<CommandPlan> for Step {
+    fn from(p: CommandPlan) -> Self {
+        Step::Command(p)
+    }
+}
+
 pub enum Plan {
     Command(CommandPlan),
     Native(NativeFn),
-    /// Kilka programów po kolei (np. PDF → DOCX → ODT). `temp_dir` jest
+    /// Kilka kroków po kolei (np. PDF → DOCX → ODT). `temp_dir` jest
     /// usuwany po zakończeniu, także po błędzie lub anulowaniu.
     Chain {
-        steps: Vec<CommandPlan>,
+        steps: Vec<Step>,
         temp_dir: PathBuf,
     },
+}
+
+impl Plan {
+    /// Kroki planu jako łańcuch (do dokładania kolejnych kroków).
+    pub fn into_steps(self) -> (Vec<Step>, Option<PathBuf>) {
+        match self {
+            Plan::Command(c) => (vec![Step::Command(c)], None),
+            Plan::Native(f) => (vec![Step::Native(f)], None),
+            Plan::Chain { steps, temp_dir } => (steps, Some(temp_dir)),
+        }
+    }
 }
 
 /// Zbiór konwersji: każdy format z `inputs` na każdy z `outputs` (poza identycznymi).
@@ -186,6 +292,11 @@ pub fn all_engines() -> Vec<Box<dyn Engine>> {
         Box::new(poppler::PdfToText),
         Box::new(pdf2docx::Pdf2Docx),
         Box::new(data::DataEngine),
+        Box::new(sevenzip::SevenZip),
+        Box::new(fonts::FontTools),
+        Box::new(tools::Ghostscript),
+        Box::new(tools::Qpdf),
+        Box::new(tools::Tesseract),
     ]
 }
 

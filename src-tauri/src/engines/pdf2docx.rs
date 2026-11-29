@@ -66,12 +66,13 @@ impl Engine for Pdf2Docx {
             from: "docx".into(),
             to: req.to.clone(),
             quality: req.quality,
+            options: req.options.clone(),
         };
         let Plan::Command(second) = lo.plan(&soffice, &second)? else {
             anyhow::bail!("nieoczekiwany plan LibreOffice");
         };
         Ok(Plan::Chain {
-            steps: vec![first, second],
+            steps: vec![first.into(), second.into()],
             temp_dir: temp,
         })
     }
@@ -89,6 +90,7 @@ mod tests {
             from: "pdf".into(),
             to: to.into(),
             quality: Quality::Medium,
+            options: Default::default(),
         }
     }
 
