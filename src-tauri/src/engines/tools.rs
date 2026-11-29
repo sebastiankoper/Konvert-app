@@ -116,7 +116,7 @@ fn tess_base(tesseract: &Path) -> CommandPlan {
 // ---------------------------------------------------------------------------
 // Opis zadań
 
-/// Jedna strona w złożonym dokumencie: plik, numer strony (od 1), obrót w stopniach.
+/// Jedna strona w złożonym dokumencie: plik, numer strony (od 1; 0 = cały plik), obrót w stopniach.
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PdfPage {
@@ -482,10 +482,11 @@ pub fn compose(qpdf: &Path, pages: &[PdfPage], output: &Path) -> CommandPlan {
     let mut i = 0;
     while i < pages.len() {
         let file = &pages[i].path;
-        let mut nums = vec![pages[i].page.to_string()];
+        let num = |p: u32| if p == 0 { "1-z".to_string() } else { p.to_string() };
+        let mut nums = vec![num(pages[i].page)];
         let mut j = i + 1;
-        while j < pages.len() && &pages[j].path == file {
-            nums.push(pages[j].page.to_string());
+        while j < pages.len() && &pages[j].path == file && pages[j].page != 0 && pages[i].page != 0 {
+            nums.push(num(pages[j].page));
             j += 1;
         }
         p = p.arg(file).arg(nums.join(","));

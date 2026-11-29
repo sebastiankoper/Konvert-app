@@ -458,30 +458,8 @@ fn flush_merge(app: &AppHandle) {
     files.sort();
     files.dedup();
     let manager = app.state::<Arc<JobManager>>().inner().clone();
-    let mut pages = Vec::new();
-    {
-        let reg = manager.registry.read().unwrap();
-        let qpdf = reg.program_path("qpdf");
-        for f in &files {
-            let n = qpdf
-                .as_ref()
-                .and_then(|q| {
-                    let mut c = std::process::Command::new(q);
-                    c.arg("--show-npages").arg(f);
-                    #[cfg(windows)]
-                    {
-                        use std::os::windows::process::CommandExt;
-                        c.creation_flags(0x0800_0000);
-                    }
-                    c.output().ok()
-                })
-                .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u32>().ok())
-                .unwrap_or(0);
-            for page in 1..=n {
-                pages.push(PdfPage { path: f.clone(), page, rotate: 0 });
-            }
-        }
-    }
+    // strona 0 = cały plik
+    let pages: Vec<PdfPage> = files.iter().map(|f| PdfPage { path: f.clone(), page: 0, rotate: 0 }).collect();
     let job = ToolJob {
         id: format!("cli-{}", preview_id()),
         tool: Tool::PdfCompose { pages, compress: preset.compress, password: None },
