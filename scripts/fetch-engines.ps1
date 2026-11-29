@@ -9,6 +9,7 @@
     engines/pandoc/pandoc.exe
     engines/poppler/pdftoppm.exe, pdftotext.exe
     engines/libreoffice/program/soffice.com
+    engines/pdf2docx/pdf2docx.exe       (PDF -> Word; budowany z scripts/pdf2docx_konvert.py przez PyInstaller)
     engines/calibre/ebook-convert.exe   (tylko z -WithCalibre: ~900 MB, przekracza limit instalatora NSIS)
 
   Uruchom przed `npm run tauri build` na Windows:
@@ -159,6 +160,39 @@ if (-not $SkipLibreOffice -and -not (Engine-Done 'libreoffice' 'program\soffice.
   }
   Get-ChildItem (Join-Path $t 'share\config') -Filter 'images_*.zip' -File -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -ne 'images_colibre.zip' } | Remove-Item -Force
+}
+
+# --- pdf2docx (PDF -> Word) -------------------------------------------------
+# Budowany lokalnie: Python + pdf2docx + nakładka Konvert spakowane PyInstallerem
+# do samodzielnego katalogu (użytkownik nie potrzebuje Pythona).
+if (-not (Engine-Done 'pdf2docx' 'pdf2docx.exe')) {
+  Write-Host 'pdf2docx'
+  $py = (Get-Command python -ErrorAction Stop).Source
+  $venv = Join-Path $Tmp 'pdf2docx-venv'
+  if (Test-Path $venv) { Remove-Item -Recurse -Force $venv }
+  & $py -m venv $venv
+  if ($LASTEXITCODE -ne 0) { throw 'python -m venv nie powiódł się' }
+  $vpy = Join-Path $venv 'Scripts\python.exe'
+  & $vpy -m pip install --quiet --disable-pip-version-check -r (Join-Path $PSScriptRoot 'pdf2docx-requirements.txt')
+  if ($LASTEXITCODE -ne 0) { throw 'pip install pdf2docx nie powiódł się' }
+  $build = Join-Path $Tmp 'pdf2docx-build'
+  & $vpy -m PyInstaller --noconfirm --clean --onedir --console --name pdf2docx `
+    --distpath (Join-Path $build 'dist') --workpath (Join-Path $build 'work') --specpath $build `
+    --collect-submodules pdf2docx --exclude-module tkinter --exclude-module matplotlib `
+    (Join-Path $PSScriptRoot 'pdf2docx_konvert.py')
+  if ($LASTEXITCODE -ne 0) { throw 'PyInstaller nie zbudował pdf2docx' }
+  $t = Copy-Dir (Join-Path $build 'dist\pdf2docx') 'pdf2docx'
+  # licencje: pdf2docx (MIT), PyMuPDF (AGPL), OpenCV (Apache 2.0) i reszta
+  $lic = Join-Path $t 'licencje'
+  New-Item -ItemType Directory -Force -Path $lic | Out-Null
+  Get-ChildItem (Join-Path $venv 'Lib\site-packages') -Directory -Filter '*.dist-info' | ForEach-Object {
+    $name = $_.Name -replace '\.dist-info$', ''
+    Get-ChildItem $_.FullName -Recurse -File | Where-Object { $_.Name -match '^(LICEN[CS]E|COPYING|NOTICE)' } |
+      ForEach-Object { Copy-Item $_.FullName (Join-Path $lic "$name-$($_.Name)") -Force }
+  }
+  # próba: bez argumentów program kończy się kodem 2 i komunikatem o użyciu
+  & (Join-Path $t 'pdf2docx.exe') 2>$null
+  if ($LASTEXITCODE -ne 2) { throw "pdf2docx.exe nie uruchamia się (kod $LASTEXITCODE)" }
 }
 
 # --- Calibre (e-booki) ------------------------------------------------------

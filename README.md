@@ -20,13 +20,14 @@ wykonują sprawdzone, darmowe programy („silniki”), które Konvert wykrywa w
 |---|---|
 | **FFmpeg** | audio: MP3, WAV, FLAC, AAC, M4A, OGG, OPUS, WMA, AIFF · wideo: MP4, MKV, AVI, MOV, WEBM, FLV, WMV, M4V, MPG, TS, 3GP · wideo → GIF · dźwięk z wideo |
 | **ImageMagick** | JPG, PNG, WEBP, AVIF, HEIC, GIF, BMP, TIFF, ICO, SVG, PSD, TGA, RAW (CR2/NEF/ARW/DNG) → obrazy i PDF |
-| **LibreOffice** | DOCX/DOC/ODT/RTF/TXT/HTML, XLSX/XLS/ODS/CSV, PPTX/PPT/ODP ↔ siebie nawzajem i → PDF · PDF → DOCX/ODT/RTF |
+| **LibreOffice** | DOCX/DOC/ODT/RTF/TXT/HTML, XLSX/XLS/ODS/CSV, PPTX/PPT/ODP ↔ siebie nawzajem i → PDF |
+| **pdf2docx** | PDF → DOCX/ODT/DOC: edytowalny dokument z akapitami, tabelami, obrazami i układem kolumn |
 | **Pandoc** | Markdown, HTML, DOCX, ODT, EPUB, reStructuredText, LaTeX, Org, Jupyter, FB2, RTF |
 | **Calibre** | EPUB, MOBI, AZW3, FB2 ↔ siebie nawzajem, → PDF/TXT/DOCX |
 | **Poppler** | PDF → PNG/JPG/TIFF (każda strona osobno), PDF → TXT |
 | **Wbudowany** | JSON ↔ YAML ↔ TOML, CSV ↔ JSON/YAML (bez żadnych programów) |
 
-Razem blisko 700 par konwersji. Dla każdej pary rejestr wybiera najlepszy
+Razem blisko 680 par konwersji. Dla każdej pary rejestr wybiera najlepszy
 **zainstalowany** silnik (np. DOCX → PDF przez LibreOffice, DOCX → Markdown przez Pandoc).
 Formaty, które wymagają brakującego programu, są widoczne w menu z dopiskiem „wymaga: …”.
 
@@ -46,10 +47,18 @@ Na macOS i Linux silniki są na razie wykrywane w systemie:
 
 - **macOS:** `brew install ffmpeg imagemagick pandoc poppler && brew install --cask libreoffice calibre`
 - **Linux (Debian/Ubuntu):** `sudo apt install ffmpeg imagemagick libreoffice pandoc calibre poppler-utils`
+- **PDF → Word:** `pip install -r scripts/pdf2docx-requirements.txt` i skrypt `pdf2docx-konvert`
+  w `PATH`, który uruchamia `python scripts/pdf2docx_konvert.py "$@"`
+
+W Windows pdf2docx jest budowany przez `fetch-engines.ps1` (PyInstaller) razem
+z nakładką `scripts/pdf2docx_konvert.py`, która poprawia łączenie wierszy,
+tabele i układ wielokolumnowy, tak żeby dokument wyglądał jak PDF także
+w LibreOffice i Google Docs.
 
 Dołączone programy są niezależnymi narzędziami na własnych licencjach (m.in. GPL dla
 FFmpeg, Pandoc, Poppler i Calibre, MPL dla LibreOffice, licencja ImageMagick); ich
-licencje leżą w odpowiednich katalogach `engines/`.
+licencje leżą w odpowiednich katalogach `engines/`. pdf2docx (MIT) korzysta
+z PyMuPDF na licencji AGPL, zgodnej z otwartym kodem Konvert.
 
 ## Prywatność
 
@@ -75,18 +84,29 @@ Testy rdzenia (testy prawdziwych konwersji są pomijane, gdy brak danego silnika
 cd src-tauri && cargo test
 ```
 
+Test **wszystkich** par konwersji z kontrolą jakości (obraz podobny do oryginału,
+dźwięk o właściwej długości i nie cichy, tekst z polskimi znakami zachowany,
+strony nie są puste, PDF → Word wygląda jak oryginał). Raport trafia do
+`src-tauri/target/konvert-matrix.txt`; CI uruchamia go na Linuksie i na Windows
+z silnikami z instalatora:
+
+```bash
+cd src-tauri && cargo test --test all_pairs -- --ignored --nocapture
+KONVERT_PAIRS="pdf>docx,png>*" cargo test --test all_pairs -- --ignored   # tylko wybrane
+```
+
 ## Struktura
 
 ```
 src/                     interfejs React (App.tsx, api.ts, labels.ts, types.ts)
 src-tauri/src/
   formats.rs             katalog formatów i aliasy rozszerzeń
-  engines/               silniki: trait Engine + ffmpeg, imagemagick, libreoffice, pandoc, calibre, poppler, data
+  engines/               silniki: trait Engine + ffmpeg, imagemagick, libreoffice, pandoc, pdf2docx, calibre, poppler, data
   registry.rs            mapowanie (wejście → wyjście) na najlepszy dostępny silnik
   runner.rs              uruchamianie procesów, postęp, anulowanie
   jobs.rs                kolejka zadań z ograniczeniem równoległości i zdarzeniami „job-update”
   lib.rs                 komendy Tauri
-src-tauri/tests/         testy prawdziwych konwersji
+src-tauri/tests/         testy prawdziwych konwersji (all_pairs.rs: wszystkie pary)
 ```
 
 Nowy silnik to jeden plik w `engines/` z implementacją `Engine`
@@ -97,5 +117,5 @@ Nowy silnik to jeden plik w `engines/` z implementacją `Engine`
 - silniki w zestawie także dla macOS i Linux
 - podpisany instalator (Smart App Control w Windows 11 blokuje niepodpisane programy)
 - operacje na PDF: łączenie, dzielenie, kompresja (Ghostscript, qpdf), OCR (Tesseract), PDF/A
-- PDF → DOCX wysokiej jakości, archiwa (7-Zip), czcionki, modele 3D
+- archiwa (7-Zip), czcionki, modele 3D, OCR skanów przy PDF → Word
 - XML, zaawansowane ustawienia per format (rozdzielczość, bitrate, przycinanie)

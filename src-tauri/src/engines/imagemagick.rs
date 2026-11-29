@@ -67,7 +67,9 @@ pub fn build(program: &Path, req: &ConvertRequest) -> CommandPlan {
     let mut input = req.input.as_os_str().to_os_string();
     // Dla wielowarstwowych wejść i jednoklatkowych wyjść bierzemy pierwszą klatkę,
     // inaczej ImageMagick utworzyłby wiele plików (a-0.png, a-1.png, ...).
-    if MULTI_FRAME_IN.contains(&from) && !MULTI_FRAME_OUT.contains(&to) && from != "psd" {
+    // ICO to kilka rozmiarów tej samej ikony, a nie animacja: zawsze jedna klatka.
+    let single = !MULTI_FRAME_OUT.contains(&to) || from == "ico";
+    if MULTI_FRAME_IN.contains(&from) && single && from != "psd" {
         input.push("[0]");
     }
 

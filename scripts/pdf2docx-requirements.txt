@@ -1,0 +1,8 @@
+# Silnik PDF -> Word dołączany do instalatora Windows (zob. fetch-engines.ps1)
+pdf2docx==0.5.13
+python-docx==1.2.0
+pyinstaller==6.22.3
+# wersje sprawdzone z testami konwersji
+pymupdf==2.2
+opencv-python-headless==5.1.0.95
+numpy==2.5.5

@@ -15,6 +15,7 @@ pub mod ffmpeg;
 pub mod imagemagick;
 pub mod libreoffice;
 pub mod pandoc;
+pub mod pdf2docx;
 pub mod poppler;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -118,6 +119,12 @@ pub type NativeFn = Box<dyn FnOnce() -> anyhow::Result<()> + Send>;
 pub enum Plan {
     Command(CommandPlan),
     Native(NativeFn),
+    /// Kilka programów po kolei (np. PDF → DOCX → ODT). `temp_dir` jest
+    /// usuwany po zakończeniu, także po błędzie lub anulowaniu.
+    Chain {
+        steps: Vec<CommandPlan>,
+        temp_dir: PathBuf,
+    },
 }
 
 /// Zbiór konwersji: każdy format z `inputs` na każdy z `outputs` (poza identycznymi).
@@ -171,6 +178,7 @@ pub fn all_engines() -> Vec<Box<dyn Engine>> {
         Box::new(calibre::Calibre),
         Box::new(poppler::PdfToPpm),
         Box::new(poppler::PdfToText),
+        Box::new(pdf2docx::Pdf2Docx),
         Box::new(data::DataEngine),
     ]
 }

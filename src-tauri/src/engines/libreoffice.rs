@@ -13,8 +13,8 @@ static SETS: &[ConversionSet] = &[
     set(DOC_IN, DOC_OUT),
     set(SHEET_IN, SHEET_OUT),
     set(PRES_IN, PRES_OUT),
-    // PDF otwierany jako dokument tekstowy (filtr writer_pdf_import)
-    set(&["pdf"], &["docx", "odt", "rtf", "doc"]),
+    // PDF → dokumenty robi pdf2docx: import PDF w LibreOffice daje ramki
+    // rysunkowe, które w Wordzie wyglądają jak puste strony.
 ];
 
 pub struct LibreOffice;
@@ -76,8 +76,9 @@ impl Engine for LibreOffice {
         let mut p = CommandPlan::new(program)
             .arg(format!("-env:UserInstallation={}", file_url(&profile)))
             .args(["--headless", "--norestore", "--nolockcheck"]);
-        if req.from == "pdf" {
-            p = p.arg("--infilter=writer_pdf_import");
+        if req.from == "html" {
+            // bez tego HTML otwiera się w Writer/Web, który nie zapisuje DOC ani RTF
+            p = p.arg("--infilter=HTML (StarWriter)");
         }
         p = p
             .arg("--convert-to")

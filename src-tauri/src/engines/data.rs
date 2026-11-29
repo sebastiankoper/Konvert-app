@@ -89,12 +89,19 @@ fn csv_to_value(text: &str) -> anyhow::Result<Value> {
 }
 
 fn value_to_csv(value: &Value) -> anyhow::Result<String> {
-    let rows = value
-        .as_array()
-        .context("CSV wymaga listy obiektów na najwyższym poziomie")?;
+    // Lista obiektów = wiersze. Pojedynczy obiekt = jeden wiersz, a lista
+    // prostych wartości = jedna kolumna „wartość”.
+    let wrap = |v: &Value| match v {
+        Value::Object(_) => v.clone(),
+        other => serde_json::json!({ "wartość": other }),
+    };
+    let rows: Vec<Value> = match value {
+        Value::Array(items) => items.iter().map(wrap).collect(),
+        other => vec![wrap(other)],
+    };
     let mut headers: Vec<String> = Vec::new();
-    for r in rows {
-        let obj = r.as_object().context("każdy wiersz musi być obiektem")?;
+    for r in &rows {
+        let obj = r.as_object().unwrap();
         for k in obj.keys() {
             if !headers.contains(k) {
                 headers.push(k.clone());
@@ -103,7 +110,7 @@ fn value_to_csv(value: &Value) -> anyhow::Result<String> {
     }
     let mut w = csv::Writer::from_writer(Vec::new());
     w.write_record(&headers)?;
-    for r in rows {
+    for r in &rows {
         let obj = r.as_object().unwrap();
         w.write_record(headers.iter().map(|h| match obj.get(h) {
             None | Some(Value::Null) => String::new(),
@@ -136,6 +143,14 @@ mod tests {
         let json = convert_text(csv, "csv", "json").unwrap();
         assert!(json.contains("Gdańsk, Pomorze"));
         assert_eq!(convert_text(&json, "json", "csv").unwrap(), csv);
+    }
+
+    #[test]
+    fn single_object_becomes_one_csv_row() {
+        let csv = convert_text(r#"{"a":1,"b":"Łódź","c":{"x":true}}"#, "json", "csv").unwrap();
+        assert_eq!(csv, "a,b,c\n1,Łódź,\"{\"\"x\"\":true}\"\n");
+        let list = convert_text("[1,2]", "json", "csv").unwrap();
+        assert_eq!(list, "wartość\n1\n2\n");
     }
 
     #[test]

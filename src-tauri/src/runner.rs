@@ -34,7 +34,28 @@ pub async fn run(
             Ok(Outcome::Done)
         }
         Plan::Command(p) => run_command(p, on_progress, cancel).await,
+        Plan::Chain { steps, temp_dir } => {
+            let r = run_chain(steps, on_progress, cancel).await;
+            let _ = std::fs::remove_dir_all(&temp_dir);
+            r
+        }
     }
+}
+
+async fn run_chain(
+    steps: Vec<CommandPlan>,
+    on_progress: ProgressFn,
+    cancel: watch::Receiver<bool>,
+) -> anyhow::Result<Outcome> {
+    let n = steps.len().max(1) as f32;
+    for (i, step) in steps.into_iter().enumerate() {
+        let outer = on_progress.clone();
+        let scaled: ProgressFn = Arc::new(move |p| outer((i as f32 + p) / n));
+        if run_command(step, scaled, cancel.clone()).await? == Outcome::Cancelled {
+            return Ok(Outcome::Cancelled);
+        }
+    }
+    Ok(Outcome::Done)
 }
 
 async fn wait_cancel(rx: &mut watch::Receiver<bool>) {
