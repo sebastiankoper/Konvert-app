@@ -3,10 +3,10 @@
 //! Format identyfikujemy po znormalizowanym rozszerzeniu (małe litery, bez kropki,
 //! z ujednoliconymi aliasami, np. `jpeg` -> `jpg`).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Category {
     Image,
