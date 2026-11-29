@@ -10,6 +10,9 @@ Względem samego pdf2docx:
 * układ wielokolumnowy (np. pasek boczny w CV, nagłówek faktury) zapisuje jako
   niewidoczną tabelę zamiast sekcji z kolumnami prasowymi; sekcje z kolumnami
   rozjeżdżają się w LibreOffice, Google Docs i przy edycji w Wordzie,
+* zamienia darmowe odpowiedniki czcionek z PDF-ów (Carlito, Liberation...) na
+  czcionki o tych samych wymiarach dostępne w Windows (Calibri, Arial...), żeby
+  w Wordzie tekst łamał się tak samo jak w PDF-ie,
 * zwraca kod błędu, gdy konwersja się nie uda (pdf2docx domyślnie pomija strony).
 """
 
@@ -170,6 +173,31 @@ def _patch_columns():
 
 
 _NUM_ATTR = re.compile(r'(w:(?:sz|w|space|val|before|after|line|left|right|firstLine|hanging))="(-?\d+\.\d+)"')
+# Czcionki metrycznie zgodne: w Windows są te po prawej, LibreOffice i tak
+# podstawia z powrotem odpowiedniki z lewej.
+_FONT_MAP = {
+    "carlito": "Calibri",
+    "caladea": "Cambria",
+    "liberation sans": "Arial",
+    "liberation sans narrow": "Arial Narrow",
+    "liberation serif": "Times New Roman",
+    "liberation mono": "Courier New",
+    "arimo": "Arial",
+    "tinos": "Times New Roman",
+    "cousine": "Courier New",
+    "helvetica": "Arial",
+    "times": "Times New Roman",
+    "times-roman": "Times New Roman",
+    "courier": "Courier New",
+}
+_FONT_ATTR = re.compile(r'(w:(?:ascii|hAnsi|eastAsia|cs))="([^"]*)"')
+
+
+def _map_font(m):
+    name = _FONT_MAP.get(m.group(2).strip().lower(), m.group(2))
+    return f'{m.group(1)}="{name}"'
+
+
 _COLOR_ATTR = re.compile(r'(w:(?:color|fill))="#([0-9A-Fa-f]{6})"')
 
 
@@ -182,6 +210,7 @@ def _sanitize(path):
                 xml = data.decode("utf-8")
                 xml = _NUM_ATTR.sub(lambda m: f'{m.group(1)}="{round(float(m.group(2)))}"', xml)
                 xml = _COLOR_ATTR.sub(r'\1="\2"', xml)
+                xml = _FONT_ATTR.sub(_map_font, xml)
                 data = xml.encode("utf-8")
             zout.writestr(item, data)
     os.replace(tmp, path)

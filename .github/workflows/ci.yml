@@ -16,7 +16,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev \
-            ffmpeg imagemagick pandoc poppler-utils libreoffice-writer-nogui
+            ffmpeg imagemagick pandoc poppler-utils librsvg2-bin \
+            libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
+            fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea
           # domyślna polityka ImageMagick w Ubuntu blokuje zapis PDF
           sudo sed -i 's/rights="none" pattern="PDF"/rights="read|write" pattern="PDF"/' /etc/ImageMagick-6/policy.xml || true
       - uses: actions/setup-python@v5
