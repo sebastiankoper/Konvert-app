@@ -87,6 +87,12 @@ impl Engine for LibreOffice {
             .arg(&out_dir)
             .arg(&req.input);
         p.prepare_dirs = vec![out_dir.clone()];
+        // 2 min + 1 min na każdy MB wejścia (duże prezentacje), najwyżej 30 min
+        let mb = std::fs::metadata(&req.input)
+            .map(|m| m.len() / 1_048_576)
+            .unwrap_or(0);
+        p.timeout_secs = Some((120 + 60 * mb).min(1800));
+        p.retries = 1;
         p.post = PostStep::MoveFrom {
             produced,
             target: req.output.clone(),

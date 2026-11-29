@@ -651,8 +651,8 @@ async fn convert(reg: &Registry, input: &Path, from: &str, to: &str, output: &Pa
     let plan = engine.plan(program, &req).map_err(|e| format!("{e:#}"))?;
     let (_tx, rx) = tokio::sync::watch::channel(false);
     let fut = runner::run(plan, Arc::new(|_| {}), rx);
-    match tokio::time::timeout(Duration::from_secs(300), fut).await {
-        Err(_) => Err("przekroczono 300 s".into()),
+    match tokio::time::timeout(Duration::from_secs(600), fut).await {
+        Err(_) => Err("przekroczono 600 s".into()),
         Ok(Err(e)) => Err(format!("{e:#}")),
         Ok(Ok(Outcome::Cancelled)) => Err("anulowano".into()),
         Ok(Ok(Outcome::Done)) => Ok(()),

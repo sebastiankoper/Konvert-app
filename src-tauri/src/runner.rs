@@ -71,10 +71,37 @@ async fn wait_cancel(rx: &mut watch::Receiver<bool>) {
 }
 
 async fn run_command(
-    p: CommandPlan,
+    mut p: CommandPlan,
+    on_progress: ProgressFn,
+    cancel: watch::Receiver<bool>,
+) -> anyhow::Result<Outcome> {
+    loop {
+        match run_once(&p, on_progress.clone(), cancel.clone()).await? {
+            Attempt::Finished(o) => return Ok(o),
+            Attempt::TimedOut(secs) if p.retries > 0 => {
+                p.retries -= 1;
+                eprintln!(
+                    "{} nie odpowiada od {secs} s, ponawiam",
+                    p.program.display()
+                );
+            }
+            Attempt::TimedOut(secs) => {
+                bail!("program nie zakończył pracy w ciągu {secs} s i został zatrzymany")
+            }
+        }
+    }
+}
+
+enum Attempt {
+    Finished(Outcome),
+    TimedOut(u64),
+}
+
+async fn run_once(
+    p: &CommandPlan,
     on_progress: ProgressFn,
     mut cancel: watch::Receiver<bool>,
-) -> anyhow::Result<Outcome> {
+) -> anyhow::Result<Attempt> {
     for d in &p.prepare_dirs {
         std::fs::create_dir_all(d)
             .with_context(|| format!("nie można utworzyć {}", d.display()))?;
@@ -154,12 +181,23 @@ async fn run_command(
         })
     };
 
+    let limit = async {
+        match p.timeout_secs {
+            Some(s) => tokio::time::sleep(std::time::Duration::from_secs(s)).await,
+            None => std::future::pending::<()>().await,
+        }
+    };
     let status = tokio::select! {
         s = child.wait() => s?,
         _ = wait_cancel(&mut cancel) => {
             let _ = child.kill().await;
             cleanup(&p.post);
-            return Ok(Outcome::Cancelled);
+            return Ok(Attempt::Finished(Outcome::Cancelled));
+        }
+        _ = limit => {
+            let _ = child.kill().await;
+            cleanup(&p.post);
+            return Ok(Attempt::TimedOut(p.timeout_secs.unwrap_or(0)));
         }
     };
     let _ = stdout_task.await;
@@ -187,7 +225,7 @@ async fn run_command(
 
     finish(&p.post)?;
     on_progress(1.0);
-    Ok(Outcome::Done)
+    Ok(Attempt::Finished(Outcome::Done))
 }
 
 /// Przenosi wynik z katalogu tymczasowego pod docelową ścieżkę.
@@ -218,5 +256,28 @@ fn finish(post: &PostStep) -> anyhow::Result<()> {
 fn cleanup(post: &PostStep) {
     if let PostStep::MoveFrom { temp_dir, .. } = post {
         let _ = std::fs::remove_dir_all(temp_dir);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn hung_program_is_killed_and_retried() {
+        let mut p = CommandPlan::new(std::path::Path::new("sleep")).arg("30");
+        p.timeout_secs = Some(1);
+        p.retries = 1;
+        let (_tx, rx) = watch::channel(false);
+        let start = std::time::Instant::now();
+        let err = run(Plan::Command(p), Arc::new(|_| {}), rx)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("nie zakończył pracy"), "{err}");
+        let secs = start.elapsed().as_secs_f64();
+        assert!(
+            (1.9..10.0).contains(&secs),
+            "dwie próby po 1 s, było {secs}"
+        );
     }
 }

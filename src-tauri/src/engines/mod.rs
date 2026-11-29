@@ -78,6 +78,10 @@ pub struct CommandPlan {
     pub post: PostStep,
     /// Katalogi do utworzenia przed uruchomieniem.
     pub prepare_dirs: Vec<PathBuf>,
+    /// Po tylu sekundach bez zakończenia program jest zabijany i uruchamiany
+    /// ponownie (`retries` razy). LibreOffice potrafi rzadko zawiesić się w trybie headless.
+    pub timeout_secs: Option<u64>,
+    pub retries: u8,
 }
 
 impl CommandPlan {
@@ -88,6 +92,8 @@ impl CommandPlan {
             progress: ProgressKind::None,
             post: PostStep::None,
             prepare_dirs: Vec::new(),
+            timeout_secs: None,
+            retries: 0,
         }
     }
 
