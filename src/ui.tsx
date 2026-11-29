@@ -113,10 +113,26 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
 
 export function Logo({ size = 30 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <rect x="2" y="6" width="17" height="20" rx="4" fill="none" stroke="var(--accent)" strokeWidth="2.4" />
-      <rect x="13" y="6" width="17" height="20" rx="4" fill="var(--accent)" />
-      <path d="M17 16h8m-3-3 3 3-3 3" stroke="var(--on-accent)" strokeWidth="2.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+      <defs>
+        <linearGradient id="konvert-logo-bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#4F52D9" />
+          <stop offset="1" stopColor="#8257FF" />
+        </linearGradient>
+      </defs>
+      <rect width="100" height="100" rx="23" fill="url(#konvert-logo-bg)" />
+      <g transform="rotate(10 51 50)">
+        <path d="M28 16H60L74 30V84H28Z" fill="#fff" />
+        <path d="M60 16V30H74Z" fill="#C9CAFF" />
+        <path
+          d="M37.2 48H63.9M57.2 42l6.7 6-6.7 6M63.9 62.9H37.2M43.9 56.9l-6.7 6 6.7 6"
+          fill="none"
+          stroke="#4F52D9"
+          strokeWidth="6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </g>
     </svg>
   );
 }
