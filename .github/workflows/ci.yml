@@ -18,7 +18,8 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev \
             ffmpeg imagemagick pandoc poppler-utils librsvg2-bin \
             libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
-            fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea
+            fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea \
+            qpdf ghostscript tesseract-ocr tesseract-ocr-pol tesseract-ocr-eng p7zip-full calibre
           # domyślna polityka ImageMagick w Ubuntu blokuje zapis PDF
           sudo sed -i 's/rights="none" pattern="PDF"/rights="read|write" pattern="PDF"/' /etc/ImageMagick-6/policy.xml || true
       - uses: actions/setup-python@v5
@@ -31,6 +32,11 @@ jobs:
           printf '#!/bin/sh\nexec python "%s/scripts/pdf2docx_konvert.py" "$@"\n' "$GITHUB_WORKSPACE" > "$HOME/.local/bin/pdf2docx-konvert"
           chmod +x "$HOME/.local/bin/pdf2docx-konvert"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: fonts-konvert (czcionki) z nakładką Konvert
+        run: |
+          pip install -r scripts/fonts-requirements.txt
+          printf '#!/bin/sh\nexec python "%s/scripts/fonts_konvert.py" "$@"\n' "$GITHUB_WORKSPACE" > "$HOME/.local/bin/fonts-konvert"
+          chmod +x "$HOME/.local/bin/fonts-konvert"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -47,10 +53,19 @@ jobs:
         working-directory: src-tauri
       - run: cargo test
         working-directory: src-tauri
+      # Narzędzia PDF, OCR, zestawy, ustawienia konwersji (brak programu = błąd, nie pominięcie)
+      - name: Testy funkcji
+        run: cargo test --test features -- --ignored --nocapture
+        working-directory: src-tauri
+        env:
+          KONVERT_REQUIRE_ALL: "1"
+          QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox
       # Wszystkie pary konwersji z kontrolą jakości wyniku (kilkanaście minut)
       - name: Test wszystkich konwersji
         run: cargo test --test all_pairs -- --ignored --nocapture
         working-directory: src-tauri
+        env:
+          QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox
       - name: Raport konwersji
         if: always()
         uses: actions/upload-artifact@v4
@@ -111,7 +126,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: src-tauri/engines
-          key: engines-windows-${{ steps.week.outputs.week }}-${{ hashFiles('scripts/fetch-engines.ps1', 'scripts/pdf2docx*') }}
+          key: engines-windows-${{ steps.week.outputs.week }}-${{ hashFiles('scripts/fetch-engines.ps1', 'scripts/pdf2docx*', 'scripts/fonts*') }}
       - name: Pobierz silniki (Windows)
         if: startsWith(matrix.platform, 'windows')
         shell: pwsh
@@ -124,9 +139,10 @@ jobs:
         working-directory: src-tauri
         env:
           KONVERT_ENGINES_DIR: ${{ github.workspace }}\src-tauri\engines
+          KONVERT_REQUIRE_ALL: "1"
         run: |
           npm run build --prefix ..
-          cargo test --test real_conversions --test all_pairs -- --include-ignored --nocapture
+          cargo test --test real_conversions --test all_pairs --test features -- --include-ignored --nocapture
       - name: Raport konwersji (Windows)
         if: always() && startsWith(matrix.platform, 'windows')
         uses: actions/upload-artifact@v4
