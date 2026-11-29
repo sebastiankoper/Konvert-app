@@ -1,6 +1,6 @@
 [package]
 name = "konvert"
-version = "0.2.3"
+version = "0.3.0"
 description = "Konvert – desktopowy konwerter plików"
 authors = ["Sebastian Koper"]
 edition = "2024"
@@ -30,6 +30,8 @@ which = "7"
 serde_yaml = "0.9"
 toml = { version = "0.8", features = ["preserve_order"] }
 csv = "1"
+base64 = "0.22"
+tauri-plugin-notification = "2"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
@@ -42,3 +44,7 @@ strip = true
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
+tauri-plugin-single-instance = "2"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"

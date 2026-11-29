@@ -1,6 +1,6 @@
 //! Wykonywanie planów konwersji: uruchamianie procesów, postęp, anulowanie.
 
-use crate::engines::{CommandPlan, Plan, PostStep, ProgressKind, ffmpeg};
+use crate::engines::{CommandPlan, NativeFn, Plan, PostStep, ProgressKind, Step, ffmpeg};
 use anyhow::{Context, anyhow, bail};
 use std::collections::VecDeque;
 use std::process::Stdio;
@@ -25,10 +25,8 @@ pub async fn run(
 ) -> anyhow::Result<Outcome> {
     match plan {
         Plan::Native(f) => {
-            let task = tokio::task::spawn_blocking(f);
-            tokio::select! {
-                r = task => { r.map_err(|e| anyhow!("błąd wątku: {e}"))??; }
-                _ = wait_cancel(&mut cancel) => return Ok(Outcome::Cancelled),
+            if run_native(f, &mut cancel).await? == Outcome::Cancelled {
+                return Ok(Outcome::Cancelled);
             }
             on_progress(1.0);
             Ok(Outcome::Done)
@@ -42,16 +40,33 @@ pub async fn run(
     }
 }
 
+async fn run_native(f: NativeFn, cancel: &mut watch::Receiver<bool>) -> anyhow::Result<Outcome> {
+    let task = tokio::task::spawn_blocking(f);
+    tokio::select! {
+        r = task => { r.map_err(|e| anyhow!("błąd wątku: {e}"))??; }
+        _ = wait_cancel(cancel) => return Ok(Outcome::Cancelled),
+    }
+    Ok(Outcome::Done)
+}
+
 async fn run_chain(
-    steps: Vec<CommandPlan>,
+    steps: Vec<Step>,
     on_progress: ProgressFn,
-    cancel: watch::Receiver<bool>,
+    mut cancel: watch::Receiver<bool>,
 ) -> anyhow::Result<Outcome> {
     let n = steps.len().max(1) as f32;
     for (i, step) in steps.into_iter().enumerate() {
         let outer = on_progress.clone();
         let scaled: ProgressFn = Arc::new(move |p| outer((i as f32 + p) / n));
-        if run_command(step, scaled, cancel.clone()).await? == Outcome::Cancelled {
+        let outcome = match step {
+            Step::Command(c) => run_command(c, scaled, cancel.clone()).await?,
+            Step::Native(f) => {
+                let o = run_native(f, &mut cancel).await?;
+                scaled(1.0);
+                o
+            }
+        };
+        if outcome == Outcome::Cancelled {
             return Ok(Outcome::Cancelled);
         }
     }
@@ -113,6 +128,9 @@ async fn run_once(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    if let Some(dir) = &p.cwd {
+        cmd.current_dir(dir);
+    }
     #[cfg(windows)]
     {
         // CREATE_NO_WINDOW – bez migającego okna konsoli
@@ -123,7 +141,11 @@ async fn run_once(
         .spawn()
         .with_context(|| format!("nie można uruchomić {}", p.program.display()))?;
 
-    let duration: Arc<Mutex<Option<f64>>> = Arc::new(Mutex::new(None));
+    let known = match p.progress {
+        ProgressKind::FfmpegFor(d) => Some(d),
+        _ => None,
+    };
+    let duration: Arc<Mutex<Option<f64>>> = Arc::new(Mutex::new(known));
     let tail: Arc<Mutex<VecDeque<String>>> = Arc::new(Mutex::new(VecDeque::new()));
 
     // stderr: ostatnie linie do komunikatu błędu + czas trwania dla FFmpeg
@@ -131,7 +153,7 @@ async fn run_once(
     let stderr_task = {
         let duration = duration.clone();
         let tail = tail.clone();
-        let is_ffmpeg = p.progress == ProgressKind::Ffmpeg;
+        let is_ffmpeg = p.progress.is_ffmpeg();
         tokio::spawn(async move {
             let mut lines = BufReader::new(stderr).lines();
             while let Ok(Some(line)) = lines.next_line().await {
@@ -160,7 +182,7 @@ async fn run_once(
             let mut lines = BufReader::new(stdout).lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 match progress {
-                    ProgressKind::Ffmpeg => {
+                    ProgressKind::Ffmpeg | ProgressKind::FfmpegFor(_) => {
                         if let (Some(t), Some(d)) = (
                             ffmpeg::parse_progress_line(&line),
                             *duration.lock().unwrap(),

@@ -59,6 +59,11 @@ impl Registry {
         self.detected.get(id).and_then(|p| p.as_ref())
     }
 
+    /// Ścieżka programu silnika o danym identyfikatorze (jeśli wykryty).
+    pub fn program_path(&self, id: &str) -> Option<PathBuf> {
+        self.program(id).cloned()
+    }
+
     pub fn engine_statuses(&self) -> Vec<EngineStatus> {
         self.engines
             .iter()
@@ -134,7 +139,7 @@ fn pairs_of(e: &dyn Engine) -> Vec<(&'static str, &'static str)> {
     for s in e.conversions() {
         for a in s.inputs {
             for b in s.outputs {
-                if a != b && !v.contains(&(*a, *b)) {
+                if a != b && e.supports(a, b) && !v.contains(&(*a, *b)) {
                     v.push((*a, *b));
                 }
             }

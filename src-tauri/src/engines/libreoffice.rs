@@ -147,6 +147,7 @@ mod tests {
             from: "docx".into(),
             to: "pdf".into(),
             quality: Quality::Medium,
+            options: Default::default(),
         };
         let Plan::Command(p) = LibreOffice.plan(Path::new("soffice"), &req).unwrap() else {
             panic!()

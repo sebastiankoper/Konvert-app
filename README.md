@@ -8,11 +8,22 @@ wykonują sprawdzone, darmowe programy („silniki”), które Konvert wykrywa w
 
 ## Co już działa
 
-- przeciąganie i upuszczanie plików, wybór z okna dialogowego, pliki z wiersza poleceń
-- kolejka wielu plików naraz z postępem (procentowym dla audio i wideo), anulowanie i ponawianie
-- wybór formatu osobno dla każdego pliku albo jednym kliknięciem dla wszystkich
-- trzy poziomy jakości, zapis obok oryginału lub do wybranego folderu, bez nadpisywania istniejących plików
-- panel silników: co jest zainstalowane, ile konwersji odblokowuje i skąd pobrać brakujące
+- **Konwertuj:** przeciąganie i upuszczanie, kolejka wielu plików z postępem, anulowanie i ponawianie,
+  format osobno dla każdego pliku albo jednym kliknięciem dla wszystkich, zapis obok oryginału
+  lub do wybranego folderu bez nadpisywania
+- **Ustawienia przy pliku:** rozdzielczość, przycinanie i maksymalny rozmiar wideo, jakość dźwięku,
+  klatki z wideo co N sekund, rozmiar, waga i znak wodny zdjęć, usuwanie GPS i danych aparatu,
+  odcienie szarości, zakres stron i DPI przy PDF → obrazy, PDF/A i limit MB przy → PDF
+- **Narzędzia PDF:** łączenie, dzielenie, zmniejszanie, strony (obracanie, usuwanie, przestawianie
+  przeciąganiem miniatur), hasło (dodaj i zdejmij), PDF/A-2b do urzędu
+- **Tekst ze skanu (OCR):** podgląd rozpoznanego tekstu z zaznaczeniem niepewnych słów,
+  poprawki przed zapisem, wynik jako Word, PDF z tekstem albo TXT (polski, angielski, niemiecki, ukraiński)
+- **Zdjęcia hurtem:** miniatury, szacowany rozmiar po zmianie, zapis do folderu „Konvert” obok zdjęć
+- **Zestawy:** gotowe ustawienia (np. „Zdjęcia na Allegro”, „Wideo na WhatsApp”, „Dokument do urzędu”,
+  „Faktury do księgowej” łączące PDF w jeden) i własne zestawy zapisywane z kolejki
+- **Menu Eksploratora Windows:** prawy przycisk na pliku → Konvert ▸ formaty, narzędzia i zestawy;
+  konwersja w tle z powiadomieniem, bez otwierania okna (w Windows 11 pod „Pokaż więcej opcji”)
+- jasny, ciemny i systemowy motyw, język polski i angielski, sprawdzanie aktualizacji
 
 ## Silniki i konwersje
 
@@ -24,7 +35,13 @@ wykonują sprawdzone, darmowe programy („silniki”), które Konvert wykrywa w
 | **pdf2docx** | PDF → DOCX/ODT/DOC: edytowalny dokument z akapitami, tabelami, obrazami i układem kolumn |
 | **Pandoc** | Markdown, HTML, DOCX, ODT, EPUB, reStructuredText, LaTeX, Org, Jupyter, FB2, RTF |
 | **Calibre** | EPUB, MOBI, AZW3, FB2 ↔ siebie nawzajem, → PDF/TXT/DOCX |
-| **Poppler** | PDF → PNG/JPG/TIFF (każda strona osobno), PDF → TXT |
+| **Poppler** | PDF → PNG/JPG/TIFF (każda strona osobno), PDF → TXT, miniatury stron |
+| **qpdf** | łączenie, dzielenie, obracanie, usuwanie i przestawianie stron, hasła PDF |
+| **Ghostscript** | zmniejszanie PDF, odcienie szarości, PDF/A-2b |
+| **Tesseract OCR** | tekst ze skanów i zdjęć → DOCX, PDF z warstwą tekstu, TXT |
+| **7-Zip** | ZIP, 7Z, RAR, TAR → ZIP, 7Z, TAR |
+| **fontTools** | TTF, OTF, WOFF, WOFF2 ↔ siebie nawzajem |
+| **FFmpeg (napisy)** | SRT, VTT, ASS ↔ siebie nawzajem, napisy z MKV/MP4 |
 | **Wbudowany** | JSON ↔ YAML ↔ TOML, CSV ↔ JSON/YAML (bez żadnych programów) |
 
 Razem blisko 680 par konwersji. Dla każdej pary rejestr wybiera najlepszy
@@ -45,8 +62,10 @@ pwsh ./scripts/fetch-engines.ps1        # do src-tauri/engines
 
 Na macOS i Linux silniki są na razie wykrywane w systemie:
 
-- **macOS:** `brew install ffmpeg imagemagick pandoc poppler && brew install --cask libreoffice calibre`
-- **Linux (Debian/Ubuntu):** `sudo apt install ffmpeg imagemagick libreoffice pandoc calibre poppler-utils`
+- **macOS:** `brew install ffmpeg imagemagick pandoc poppler qpdf ghostscript tesseract tesseract-lang sevenzip && brew install --cask libreoffice calibre`
+- **Linux (Debian/Ubuntu):** `sudo apt install ffmpeg imagemagick libreoffice pandoc calibre poppler-utils qpdf ghostscript tesseract-ocr tesseract-ocr-pol p7zip-full`
+- **Czcionki:** `pip install -r scripts/fonts-requirements.txt` i skrypt `fonts-konvert` w `PATH`,
+  który uruchamia `python scripts/fonts_konvert.py "$@"`
 - **PDF → Word:** `pip install -r scripts/pdf2docx-requirements.txt` i skrypt `pdf2docx-konvert`
   w `PATH`, który uruchamia `python scripts/pdf2docx_konvert.py "$@"`
 
@@ -55,8 +74,13 @@ z nakładką `scripts/pdf2docx_konvert.py`, która poprawia łączenie wierszy,
 tabele i układ wielokolumnowy, tak żeby dokument wyglądał jak PDF także
 w LibreOffice i Google Docs.
 
+Instalator Windows używa własnego szablonu NSIS (`src-tauri/windows/installer.nsi`)
+bez kompresji „solid”, bo silniki zajmują razem ponad 2 GB. Przy odinstalowaniu
+usuwa też menu Eksploratora (`src-tauri/windows/hooks.nsh`).
+
 Dołączone programy są niezależnymi narzędziami na własnych licencjach (m.in. GPL dla
-FFmpeg, Pandoc, Poppler i Calibre, MPL dla LibreOffice, licencja ImageMagick); ich
+FFmpeg, Pandoc, Poppler i Calibre, AGPL dla Ghostscript, Apache 2.0 dla qpdf i Tesseract,
+LGPL dla 7-Zip, MIT dla fontTools, MPL dla LibreOffice, licencja ImageMagick); ich
 licencje leżą w odpowiednich katalogach `engines/`. pdf2docx (MIT) korzysta
 z PyMuPDF na licencji AGPL, zgodnej z otwartym kodem Konvert.
 
@@ -98,15 +122,19 @@ KONVERT_PAIRS="pdf>docx,png>*" cargo test --test all_pairs -- --ignored   # tylk
 ## Struktura
 
 ```
-src/                     interfejs React (App.tsx, api.ts, labels.ts, types.ts)
+src/                     interfejs React (App.tsx, views/, i18n.ts z tekstami PL i EN, api.ts, types.ts)
 src-tauri/src/
   formats.rs             katalog formatów i aliasy rozszerzeń
-  engines/               silniki: trait Engine + ffmpeg, imagemagick, libreoffice, pandoc, pdf2docx, calibre, poppler, data
+  engines/               silniki: trait Engine + ffmpeg, imagemagick, libreoffice, pandoc, pdf2docx, calibre,
+                         poppler, sevenzip, fonts, data; tools.rs: narzędzia PDF (qpdf, Ghostscript) i OCR
+  settings.rs            ustawienia i zestawy (JSON w katalogu konfiguracji)
+  shell_menu.rs, cli.rs  menu Eksploratora Windows i wywołania z wiersza poleceń
+  previews.rs            miniatury PDF i zdjęć, podgląd OCR, szacowanie rozmiaru
   registry.rs            mapowanie (wejście → wyjście) na najlepszy dostępny silnik
   runner.rs              uruchamianie procesów, postęp, anulowanie
   jobs.rs                kolejka zadań z ograniczeniem równoległości i zdarzeniami „job-update”
   lib.rs                 komendy Tauri
-src-tauri/tests/         testy prawdziwych konwersji (all_pairs.rs: wszystkie pary)
+src-tauri/tests/         testy prawdziwych konwersji (all_pairs.rs: wszystkie pary, features.rs: narzędzia i ustawienia)
 ```
 
 Nowy silnik to jeden plik w `engines/` z implementacją `Engine`
@@ -116,6 +144,5 @@ Nowy silnik to jeden plik w `engines/` z implementacją `Engine`
 
 - silniki w zestawie także dla macOS i Linux
 - podpisany instalator (Smart App Control w Windows 11 blokuje niepodpisane programy)
-- operacje na PDF: łączenie, dzielenie, kompresja (Ghostscript, qpdf), OCR (Tesseract), PDF/A
-- archiwa (7-Zip), czcionki, modele 3D, OCR skanów przy PDF → Word
-- XML, zaawansowane ustawienia per format (rozdzielczość, bitrate, przycinanie)
+- obserwowany folder (automatyczna konwersja nowych plików)
+- modele 3D, XML, OCR skanów przy PDF → Word

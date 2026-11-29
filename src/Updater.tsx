@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { getVersion } from "@tauri-apps/api/app";
+import { useT } from "./i18n";
+import { Progress } from "./ui";
 
 type State =
   | { kind: "idle" }
@@ -12,37 +14,12 @@ type State =
   | { kind: "installing" }
   | { kind: "error"; message: string };
 
-const AUTO_KEY = "konvert.autoUpdateCheck";
-
-function readAuto(): boolean {
-  try {
-    return localStorage.getItem(AUTO_KEY) !== "0";
-  } catch {
-    return true;
-  }
-}
-
-/** Przycisk „Aktualizacje” w nagłówku i baner, gdy jest nowa wersja. */
-export function useUpdater() {
+/** Sprawdzanie aktualizacji; `auto` = ustawienie „Sprawdzaj przy uruchomieniu”. */
+export function useUpdater(auto: boolean | null) {
+  const t = useT();
   const [state, setState] = useState<State>({ kind: "idle" });
   const [version, setVersion] = useState("");
-  const [auto, setAuto] = useState(readAuto);
-
-  const toggleAuto = (v: boolean) => {
-    setAuto(v);
-    try {
-      localStorage.setItem(AUTO_KEY, v ? "1" : "0");
-    } catch {
-      /* brak dostępu do pamięci – ustawienie tylko na tę sesję */
-    }
-  };
-
-  const autoToggle = (
-    <label className="auto-toggle">
-      <input type="checkbox" checked={auto} onChange={(e) => toggleAuto(e.target.checked)} />
-      Sprawdzaj przy uruchomieniu
-    </label>
-  );
+  const autoDone = useRef(false);
 
   const runCheck = useCallback(async (silent: boolean) => {
     if (!silent) setState({ kind: "checking" });
@@ -51,15 +28,21 @@ export function useUpdater() {
       if (update) setState({ kind: "available", update });
       else setState(silent ? { kind: "idle" } : { kind: "none" });
     } catch (e) {
-      // Przy automatycznym sprawdzaniu (np. brak internetu) nie przeszkadzamy.
+      // przy automatycznym sprawdzaniu (np. brak internetu) nie przeszkadzamy
       setState(silent ? { kind: "idle" } : { kind: "error", message: String(e) });
     }
   }, []);
 
   useEffect(() => {
     getVersion().then(setVersion).catch(() => {});
-    if (readAuto()) runCheck(true);
-  }, [runCheck]);
+  }, []);
+
+  // ustawienia wczytują się asynchronicznie; sprawdzamy raz, gdy już je znamy
+  useEffect(() => {
+    if (auto === null || autoDone.current) return;
+    autoDone.current = true;
+    if (auto) runCheck(true);
+  }, [auto, runCheck]);
 
   const install = async (update: Update) => {
     let done = 0;
@@ -80,78 +63,63 @@ export function useUpdater() {
     }
   };
 
-  const button = (
-    <button
-      className="ghost"
-      onClick={() => runCheck(false)}
-      disabled={state.kind === "checking" || state.kind === "downloading" || state.kind === "installing"}
-      title={version ? `Zainstalowana wersja ${version}` : undefined}
-    >
-      {state.kind === "checking" ? "Sprawdzam…" : "Aktualizacje"}
-    </button>
-  );
-
+  const dismiss = () => setState({ kind: "idle" });
   let banner: React.ReactNode = null;
   if (state.kind === "available") {
     banner = (
       <div className="update-banner">
-        <div>
-          <strong>Dostępna nowa wersja {state.update.version}</strong>
-          <span className="muted"> (masz {version})</span>
-          {state.update.body && <p className="muted notes">{state.update.body}</p>}
+        <div className="grow">
+          <strong>{t.updater.available(state.update.version)}</strong>
+          <span className="meta"> {t.updater.youHave(version)}</span>
+          {state.update.body && <p className="meta notes">{state.update.body}</p>}
         </div>
-        <div className="update-actions">
-          {autoToggle}
-          <button className="ghost" onClick={() => setState({ kind: "idle" })}>
-            Później
-          </button>
-          <button className="primary" onClick={() => install(state.update)}>
-            Zaktualizuj teraz
-          </button>
-        </div>
+        <button className="btn small" onClick={dismiss}>
+          {t.updater.later}
+        </button>
+        <button className="btn small primary" onClick={() => install(state.update)}>
+          {t.updater.install}
+        </button>
       </div>
     );
   } else if (state.kind === "downloading") {
-    const pct = state.total ? Math.round((state.done / state.total) * 100) : null;
+    const pct = state.total ? state.done / state.total : null;
     banner = (
       <div className="update-banner">
         <div className="grow">
-          <strong>Pobieram wersję {state.update.version}…</strong>
-          <span className="muted"> {pct != null ? `${pct}%` : `${Math.round(state.done / 1048576)} MB`}</span>
-          <div className={`progress ${pct == null ? "indeterminate" : ""}`}>
-            <div style={{ width: `${pct ?? 0}%` }} />
-          </div>
+          <strong>{t.updater.downloading(state.update.version)}</strong>
+          <span className="meta"> {pct != null ? `${Math.round(pct * 100)}%` : `${Math.round(state.done / 1048576)} MB`}</span>
+          <Progress value={pct} running />
         </div>
       </div>
     );
   } else if (state.kind === "installing") {
     banner = (
       <div className="update-banner">
-        <strong>Instaluję aktualizację, aplikacja zaraz uruchomi się ponownie…</strong>
+        <strong>{t.updater.installing}</strong>
       </div>
     );
   } else if (state.kind === "none") {
     banner = (
       <div className="update-banner">
-        <span>Masz najnowszą wersję {version}.</span>
-        <div className="update-actions">
-          {autoToggle}
-          <button className="ghost small" onClick={() => setState({ kind: "idle" })}>
-            OK
-          </button>
-        </div>
+        <span className="grow">{t.updater.latest(version)}</span>
+        <button className="btn small" onClick={dismiss}>
+          OK
+        </button>
       </div>
     );
   } else if (state.kind === "error") {
     banner = (
       <div className="update-banner error-banner">
-        <span>Nie udało się sprawdzić aktualizacji: {state.message}</span>
-        <button className="ghost small" onClick={() => setState({ kind: "idle" })}>
+        <span className="grow">{t.updater.failed(state.message)}</span>
+        <button className="btn small" onClick={dismiss}>
           OK
         </button>
       </div>
     );
   }
 
-  return { button, banner };
+  const busy = state.kind === "checking" || state.kind === "downloading" || state.kind === "installing";
+  return { version, banner, busy, checking: state.kind === "checking", check: () => runCheck(false) };
 }
+
+export type UpdaterApi = ReturnType<typeof useUpdater>;

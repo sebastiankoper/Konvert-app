@@ -45,6 +45,8 @@ struct Tools {
     pdftotext: Option<PathBuf>,
     pdftoppm: Option<PathBuf>,
     ebook_convert: Option<PathBuf>,
+    sevenzip: Option<PathBuf>,
+    fonts: Option<PathBuf>,
     work: PathBuf,
     counter: AtomicUsize,
 }
@@ -66,6 +68,8 @@ impl Tools {
             pdftotext: path("pdftotext"),
             pdftoppm: path("pdftoppm"),
             ebook_convert: path("calibre"),
+            sevenzip: path("7zip"),
+            fonts: path("fonttools"),
             work,
             counter: AtomicUsize::new(0),
         }
@@ -81,6 +85,67 @@ impl Tools {
     fn need<'a>(&self, p: &'a Option<PathBuf>, what: &str) -> R<&'a PathBuf> {
         p.as_ref()
             .ok_or_else(|| format!("brak narzędzia do sprawdzenia: {what}"))
+    }
+
+    /// Rozpakowuje archiwum i zwraca listę (ścieżka względna, zawartość) posortowaną.
+    fn archive_tree(&self, archive: &Path) -> R<Vec<(String, Vec<u8>)>> {
+        let z = self.need(&self.sevenzip, "7-Zip")?;
+        let d = self.scratch("rozpakuj");
+        let mut o = std::ffi::OsString::from("-o");
+        o.push(&d);
+        run(
+            Command::new(z).args(["x", "-y", "-p"]).arg(o).arg(archive),
+            120,
+        )?;
+        let mut out = Vec::new();
+        let mut stack = vec![d.clone()];
+        while let Some(dir) = stack.pop() {
+            for e in std::fs::read_dir(&dir)
+                .map_err(|e| e.to_string())?
+                .flatten()
+            {
+                let p = e.path();
+                let rel = p
+                    .strip_prefix(&d)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if p.is_dir() {
+                    out.push((format!("{rel}/"), Vec::new()));
+                    stack.push(p);
+                } else {
+                    out.push((rel, std::fs::read(&p).map_err(|e| e.to_string())?));
+                }
+            }
+        }
+        out.sort();
+        Ok(out)
+    }
+
+    /// Obraz napisu złożonego czcionką (TTF/OTF; WOFF najpierw zamieniany na TTF).
+    fn render_font(&self, font: &Path) -> R<PathBuf> {
+        let im = self.need(&self.magick, "ImageMagick")?;
+        let ext = formats::ext_of(font);
+        let d = self.scratch("czcionka");
+        let usable = if ext == "woff" || ext == "woff2" {
+            let f = self.need(&self.fonts, "fontTools")?;
+            let ttf = d.join("z-woff.ttf");
+            run(Command::new(f).arg("convert").arg(font).arg(&ttf), 60)?;
+            ttf
+        } else {
+            font.to_path_buf()
+        };
+        let png = d.join("napis.png");
+        run(
+            Command::new(im)
+                .args(["-background", "white", "-fill", "black", "-font"])
+                .arg(&usable)
+                .args(["-pointsize", "40"])
+                .arg(format!("label:{SAMPLE_TEXT_SHORT}"))
+                .arg(&png),
+            60,
+        )?;
+        Ok(png)
     }
 
     /// Statystyki obrazu: szerokość, wysokość, odchylenie standardowe jasności.
@@ -420,6 +485,16 @@ fn starts(p: &Path, at: usize, magic: &[u8]) -> bool {
 // ---------------------------------------------------------------------------
 // Próbki wejściowe
 
+const SAMPLE_TEXT_SHORT: &str = "Zażółć gęślą jaźń 4711";
+
+const SAMPLE_SRT: &str = "1\n00:00:00,200 --> 00:00:00,900\nZażółć gęślą jaźń\n\n2\n00:00:01,000 --> 00:00:01,800\nNumer 4711\n";
+
+fn fixture(rel: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(rel)
+}
+
 const SAMPLE_TEXT: &str = "Zażółć gęślą jaźń 4711. Konwersja powinna zachować polskie znaki, \
 akapity i formatowanie dokumentu.";
 
@@ -500,6 +575,29 @@ fn base_samples(t: &Tools, dir: &Path) -> HashMap<&'static str, PathBuf> {
     m.insert("csv", w("próbka.csv", SAMPLE_CSV));
     m.insert("json", w("próbka.json", SAMPLE_JSON));
     m.insert("svg", w("próbka.svg", SAMPLE_SVG));
+    m.insert("srt", w("próbka.srt", SAMPLE_SRT));
+    let ttf = dir.join("próbka.ttf");
+    std::fs::copy(fixture("font/probka.ttf"), &ttf).unwrap();
+    m.insert("ttf", ttf);
+    let rar = dir.join("próbka.rar");
+    std::fs::copy(fixture("archive/rar3-katalogi.rar"), &rar).unwrap();
+    m.insert("rar", rar);
+    if let Some(z) = &t.sevenzip {
+        // ZIP z katalogiem i polskimi nazwami
+        let src = dir.join("do-archiwum");
+        std::fs::create_dir_all(src.join("zdjęcia")).unwrap();
+        std::fs::write(src.join("dokument.txt"), SAMPLE_TEXT).unwrap();
+        std::fs::write(src.join("zdjęcia").join("łódź.svg"), SAMPLE_SVG).unwrap();
+        let zip = dir.join("próbka.zip");
+        let mut c = Command::new(z);
+        c.args(["a", "-tzip", "-mcu=on", "-y"])
+            .arg(&zip)
+            .arg(".")
+            .current_dir(&src);
+        if run(&mut c, 60).is_ok() && zip.is_file() {
+            m.insert("zip", zip);
+        }
+    }
 
     if let Some(im) = &t.magick {
         let png = dir.join("próbka.png");
@@ -536,6 +634,7 @@ fn base_samples(t: &Tools, dir: &Path) -> HashMap<&'static str, PathBuf> {
         {
             m.insert("wav", wav);
         }
+        let raw = dir.join("surowy.mp4");
         let mp4 = dir.join("próbka.mp4");
         if run(
             Command::new(ff)
@@ -555,11 +654,40 @@ fn base_samples(t: &Tools, dir: &Path) -> HashMap<&'static str, PathBuf> {
                     "-shortest",
                     "-y",
                 ])
-                .arg(&mp4),
+                .arg(&raw),
             120,
         )
         .is_ok()
+            && run(
+                Command::new(ff)
+                    .args(["-hide_banner", "-loglevel", "error", "-i"])
+                    .arg(&raw)
+                    .arg("-i")
+                    .arg(dir.join("próbka.srt"))
+                    .args([
+                        "-map", "0", "-map", "1", "-c", "copy", "-c:s", "mov_text", "-y",
+                    ])
+                    .arg(&mp4),
+                60,
+            )
+            .is_ok()
         {
+            // MKV z napisami (do wyciągania napisów i zachowania ich przy konwersji)
+            let mkv = dir.join("próbka.mkv");
+            if run(
+                Command::new(ff)
+                    .args(["-hide_banner", "-loglevel", "error", "-i"])
+                    .arg(&raw)
+                    .arg("-i")
+                    .arg(dir.join("próbka.srt"))
+                    .args(["-map", "0", "-map", "1", "-c", "copy", "-c:s", "srt", "-y"])
+                    .arg(&mkv),
+                60,
+            )
+            .is_ok()
+            {
+                m.insert("mkv", mkv);
+            }
             m.insert("mp4", mp4);
         }
     }
@@ -587,6 +715,9 @@ fn seed_order(cat: Category) -> &'static [&'static str] {
         Category::Ebook => &["md", "html", "docx", "epub"],
         Category::Markup => &["md", "html"],
         Category::Data => &["json"],
+        Category::Archive => &["zip", "rar"],
+        Category::Font => &["ttf", "otf"],
+        Category::Subtitle => &["srt"],
     }
 }
 
@@ -612,7 +743,7 @@ fn build_samples(reg: &Registry, t: &Tools, rt: &tokio::runtime::Runtime) -> Sam
                 let Some((engine, Some(_))) = reg.resolve(seed, info.ext) else {
                     continue;
                 };
-                if poppler::produces_directory(engine.id()) {
+                if poppler::produces_directory(engine.id(), seed, info.ext) {
                     continue;
                 }
                 let out = s.dir.join(format!("próbka.{}", info.ext));
@@ -647,6 +778,7 @@ async fn convert(reg: &Registry, input: &Path, from: &str, to: &str, output: &Pa
         from: from.into(),
         to: to.into(),
         quality: Quality::Medium,
+        options: Default::default(),
     };
     let plan = engine.plan(program, &req).map_err(|e| format!("{e:#}"))?;
     let (_tx, rx) = tokio::sync::watch::channel(false);
@@ -679,9 +811,17 @@ fn check_output(
         pages.sort();
         let first = pages.first().ok_or("katalog stron jest pusty")?;
         let (w, h, sd) = t.image_stats(first)?;
-        let expected = t.pdf_page_count(input);
-        if expected > 0 && pages.len() != expected {
-            return Err(format!("{} stron zamiast {expected}", pages.len()));
+        if from == "pdf" {
+            let expected = t.pdf_page_count(input);
+            if expected > 0 && pages.len() != expected {
+                return Err(format!("{} stron zamiast {expected}", pages.len()));
+            }
+        } else {
+            // klatka co sekundę z {AUDIO_SECONDS} s wideo
+            let n = pages.len() as f64;
+            if (n - AUDIO_SECONDS).abs() > 1.0 {
+                return Err(format!("{n} klatek zamiast ok. {AUDIO_SECONDS}"));
+            }
         }
         if sd < 0.02 {
             return Err(format!("strona jest pusta (odchylenie {sd:.3})"));
@@ -705,6 +845,9 @@ fn check_output(
         Category::Audio => check_audio(t, out),
         Category::Video => check_video(t, to, out),
         Category::Data => check_data(to, out),
+        Category::Archive => check_archive(t, input, out),
+        Category::Font => check_font(t, input, out),
+        Category::Subtitle => check_subtitles(to, out),
         _ => check_text_like(t, from, to, input, out),
     }
     .map(|s| format!("{} KB, {s}", meta.len().div_ceil(1024)))
@@ -739,6 +882,17 @@ fn check_magic(to: &str, out: &Path) -> R<()> {
         "aac" => starts(out, 0, &[0xFF]),
         "mobi" | "azw3" => starts(out, 60, b"BOOKMOBI"),
         "svg" => read_text(out).contains("<svg"),
+        "zip" => starts(out, 0, b"PK"),
+        "7z" => starts(out, 0, b"7z\xBC\xAF\x27\x1C"),
+        "rar" => starts(out, 0, b"Rar!"),
+        "tar" => starts(out, 257, b"ustar"),
+        "ttf" => starts(out, 0, &[0, 1, 0, 0]),
+        "otf" => starts(out, 0, b"OTTO"),
+        "woff" => starts(out, 0, b"wOFF"),
+        "woff2" => starts(out, 0, b"wOF2"),
+        "vtt" => read_text(out)
+            .trim_start_matches('\u{feff}')
+            .starts_with("WEBVTT"),
         "fb2" => read_text(out).contains("FictionBook"),
         _ => true,
     };
@@ -770,6 +924,54 @@ fn check_image(t: &Tools, from_cat: Category, input: &Path, to: &str, out: &Path
         return Ok(format!("{w}×{h}, różnica {diff:.3}"));
     }
     Ok(format!("{w}×{h}"))
+}
+
+fn check_archive(t: &Tools, input: &Path, out: &Path) -> R<String> {
+    let a = t.archive_tree(input)?;
+    let b = t.archive_tree(out)?;
+    let files = |v: &Vec<(String, Vec<u8>)>| v.iter().filter(|(n, _)| !n.ends_with('/')).count();
+    if a != b {
+        let names = |v: &Vec<(String, Vec<u8>)>| {
+            v.iter()
+                .map(|(n, _)| n.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        return Err(format!(
+            "inna zawartość: [{}] zamiast [{}]",
+            names(&b),
+            names(&a)
+        ));
+    }
+    Ok(format!("{} plików, zawartość zgodna", files(&a)))
+}
+
+fn check_font(t: &Tools, input: &Path, out: &Path) -> R<String> {
+    let a = t.render_font(input)?;
+    let b = t.render_font(out)?;
+    let diff = t.image_diff(&a, &b)?;
+    if diff > 0.03 {
+        return Err(format!("litery wyglądają inaczej (różnica {diff:.3})"));
+    }
+    Ok(format!("napis zgodny (różnica {diff:.3})"))
+}
+
+fn check_subtitles(to: &str, out: &Path) -> R<String> {
+    let text = read_text(out);
+    has_markers(&text)?;
+    let ok = match to {
+        // z pliku wideo czasy mogą być przesunięte o kilkadziesiąt ms (start strumienia)
+        "srt" => text.contains("-->") && text.contains("00:00:01,0"),
+        "vtt" => text.contains("-->") && text.contains("00:01.0"),
+        "ass" => {
+            text.contains("[Events]") && text.contains("Dialogue:") && text.contains("0:00:01.0")
+        }
+        _ => false,
+    };
+    if !ok {
+        return Err("brak poprawnych znaczników czasu".into());
+    }
+    Ok("tekst i czasy zgodne".into())
 }
 
 fn check_audio(t: &Tools, out: &Path) -> R<String> {
@@ -1008,7 +1210,7 @@ fn all_pairs_convert_with_quality() {
                         Res::Skip(format!("brak silnika {engine_name}"))
                     } else if let Some(input) = samples.by_format.get(from) {
                         let d = tools.scratch(&format!("{from}-{to}"));
-                        let dir_out = poppler::produces_directory(engine.id());
+                        let dir_out = poppler::produces_directory(engine.id(), from, to);
                         let out = if dir_out {
                             d.join("strony")
                         } else {

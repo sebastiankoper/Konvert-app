@@ -43,6 +43,11 @@ impl Engine for Pandoc {
     fn score(&self, from: &str, to: &str) -> u8 {
         if MARKUP.contains(&from) || MARKUP.contains(&to) {
             95
+        } else if matches!(from, "epub" | "fb2")
+            && matches!(to, "docx" | "odt" | "rtf" | "txt" | "html")
+        {
+            // czystszy dokument niż Calibre (bez pustych stron tytułowych z EPUB)
+            92
         } else if matches!(
             (from, to),
             ("html", "docx") | ("docx", "html") | (_, "epub")
@@ -110,6 +115,7 @@ mod tests {
             from: "md".into(),
             to: "tex".into(),
             quality: Quality::Medium,
+            options: Default::default(),
         };
         let Plan::Command(p) = Pandoc.plan(Path::new("pandoc"), &req).unwrap() else {
             panic!()
