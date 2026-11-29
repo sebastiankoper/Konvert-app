@@ -132,7 +132,11 @@ fn default_presets() -> Vec<Preset> {
 }
 
 #[tauri::command]
-fn save_presets(app: AppHandle, store: State<'_, Store>, presets: Vec<Preset>) -> Result<(), String> {
+fn save_presets(
+    app: AppHandle,
+    store: State<'_, Store>,
+    presets: Vec<Preset>,
+) -> Result<(), String> {
     store.save_presets(&presets).map_err(|e| e.to_string())?;
     apply_shell_menu(&app);
     Ok(())
@@ -162,7 +166,10 @@ async fn blocking<T: Send + 'static>(
 }
 
 #[tauri::command]
-async fn pdf_thumbnails(state: State<'_, Arc<JobManager>>, path: String) -> Result<Vec<String>, String> {
+async fn pdf_thumbnails(
+    state: State<'_, Arc<JobManager>>,
+    path: String,
+) -> Result<Vec<String>, String> {
     let ppm = program(&state, "pdftoppm")?;
     blocking(move || previews::pdf_thumbnails(&ppm, &PathBuf::from(path), &preview_id())).await
 }
@@ -194,7 +201,10 @@ async fn estimate_images(
 ) -> Result<u64, String> {
     let magick = program(&state, "imagemagick")?;
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-    blocking(move || previews::estimate_images(&magick, &paths, &to, quality, &options, &preview_id())).await
+    blocking(move || {
+        previews::estimate_images(&magick, &paths, &to, quality, &options, &preview_id())
+    })
+    .await
 }
 
 #[derive(Clone, Serialize)]
@@ -224,7 +234,14 @@ async fn ocr_preview(
         let report = |done, total| {
             let _ = app.emit("ocr-progress", OcrProgress { done, total });
         };
-        previews::ocr_preview(&progs, &PathBuf::from(path), &lang, deskew, &preview_id(), &report)
+        previews::ocr_preview(
+            &progs,
+            &PathBuf::from(path),
+            &lang,
+            deskew,
+            &preview_id(),
+            &report,
+        )
     })
     .await
 }
@@ -244,7 +261,9 @@ fn apply_shell_menu(app: &AppHandle) {
             shell_menu::unregister();
             return;
         }
-        let Ok(exe) = std::env::current_exe() else { return };
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
         let reg = manager.registry.read().unwrap();
         if let Err(e) = shell_menu::register(&exe, &reg, &store.presets(), s.english()) {
             eprintln!("menu Eksploratora: {e:#}");
@@ -274,7 +293,10 @@ fn headless_emit(app: &AppHandle, name: String) -> jobs::Emit {
     let app = app.clone();
     let forward = emitter(&app);
     Arc::new(move |u: JobUpdate| {
-        let finished = matches!(u.status, JobStatus::Done | JobStatus::Error | JobStatus::Cancelled);
+        let finished = matches!(
+            u.status,
+            JobStatus::Done | JobStatus::Error | JobStatus::Cancelled
+        );
         if finished {
             let h = app.state::<Headless>();
             let mut st = h.state.lock().unwrap();
@@ -284,7 +306,9 @@ fn headless_emit(app: &AppHandle, name: String) -> jobs::Emit {
                     st.ok += 1;
                     st.last_output = u.output.clone();
                 }
-                JobStatus::Error => st.failed.push(format!("{name}: {}", u.error.clone().unwrap_or_default())),
+                JobStatus::Error => st
+                    .failed
+                    .push(format!("{name}: {}", u.error.clone().unwrap_or_default())),
                 _ => {}
             }
             if st.active == 0 {
@@ -327,12 +351,27 @@ fn finish_headless(app: &AppHandle, generation: usize) {
             (n, true) => format!("Done: {n} files next to the originals"),
         }
     } else if en {
-        format!("{} done, {} failed\n{}", ok, failed.len(), failed.join("\n"))
+        format!(
+            "{} done, {} failed\n{}",
+            ok,
+            failed.len(),
+            failed.join("\n")
+        )
     } else {
-        format!("Gotowe: {}, błędy: {}\n{}", ok, failed.len(), failed.join("\n"))
+        format!(
+            "Gotowe: {}, błędy: {}\n{}",
+            ok,
+            failed.len(),
+            failed.join("\n")
+        )
     };
     use tauri_plugin_notification::NotificationExt;
-    let _ = app.notification().builder().title("Konvert").body(body).show();
+    let _ = app
+        .notification()
+        .builder()
+        .title("Konvert")
+        .body(body)
+        .show();
     let visible = app
         .get_webview_window("main")
         .and_then(|w| w.is_visible().ok())
@@ -370,7 +409,11 @@ fn handle_cli(app: &AppHandle, c: cli::Cli) {
     let store = app.state::<Store>();
     let s = store.settings();
     let manager = app.state::<Arc<JobManager>>().inner().clone();
-    let name = |p: &PathBuf| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = |p: &PathBuf| {
+        p.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
     let submit_convert = |file: &PathBuf, to: String, quality: Quality, options: Options| {
         app.state::<Headless>().state.lock().unwrap().active += 1;
         let job = JobRequest {
@@ -399,7 +442,8 @@ fn handle_cli(app: &AppHandle, c: cli::Cli) {
                 let first = {
                     let mut st = h.state.lock().unwrap();
                     let first = st.merge.is_empty();
-                    st.merge.extend(c.files.iter().map(|f| (p.clone(), f.clone())));
+                    st.merge
+                        .extend(c.files.iter().map(|f| (p.clone(), f.clone())));
                     first
                 };
                 if first {
@@ -418,7 +462,10 @@ fn handle_cli(app: &AppHandle, c: cli::Cli) {
         Action::Tool(kind) => {
             for f in &c.files {
                 let tool = match kind.as_str() {
-                    "pdf-compress" => Tool::PdfCompress { input: f.clone(), level: Quality::Medium },
+                    "pdf-compress" => Tool::PdfCompress {
+                        input: f.clone(),
+                        level: Quality::Medium,
+                    },
                     "pdf-a" => Tool::PdfA { input: f.clone() },
                     "ocr" => Tool::Ocr {
                         input: f.clone(),
@@ -453,16 +500,33 @@ fn flush_merge(app: &AppHandle) {
         }
         items
     };
-    let Some((preset, _)) = items.first().cloned() else { return };
-    let mut files: Vec<PathBuf> = items.into_iter().map(|(_, f)| f).filter(|f| formats::ext_of(f) == "pdf").collect();
+    let Some((preset, _)) = items.first().cloned() else {
+        return;
+    };
+    let mut files: Vec<PathBuf> = items
+        .into_iter()
+        .map(|(_, f)| f)
+        .filter(|f| formats::ext_of(f) == "pdf")
+        .collect();
     files.sort();
     files.dedup();
     let manager = app.state::<Arc<JobManager>>().inner().clone();
     // strona 0 = cały plik
-    let pages: Vec<PdfPage> = files.iter().map(|f| PdfPage { path: f.clone(), page: 0, rotate: 0 }).collect();
+    let pages: Vec<PdfPage> = files
+        .iter()
+        .map(|f| PdfPage {
+            path: f.clone(),
+            page: 0,
+            rotate: 0,
+        })
+        .collect();
     let job = ToolJob {
         id: format!("cli-{}", preview_id()),
-        tool: Tool::PdfCompose { pages, compress: preset.compress, password: None },
+        tool: Tool::PdfCompose {
+            pages,
+            compress: preset.compress,
+            password: None,
+        },
         output_dir: app.state::<Store>().settings().output_dir,
     };
     manager.submit_tool(job, headless_emit(app, preset.name.clone()));

@@ -93,13 +93,23 @@ impl Tools {
         let d = self.scratch("rozpakuj");
         let mut o = std::ffi::OsString::from("-o");
         o.push(&d);
-        run(Command::new(z).args(["x", "-y", "-p"]).arg(o).arg(archive), 120)?;
+        run(
+            Command::new(z).args(["x", "-y", "-p"]).arg(o).arg(archive),
+            120,
+        )?;
         let mut out = Vec::new();
         let mut stack = vec![d.clone()];
         while let Some(dir) = stack.pop() {
-            for e in std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
+            for e in std::fs::read_dir(&dir)
+                .map_err(|e| e.to_string())?
+                .flatten()
+            {
                 let p = e.path();
-                let rel = p.strip_prefix(&d).unwrap().to_string_lossy().replace('\\', "/");
+                let rel = p
+                    .strip_prefix(&d)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
                 if p.is_dir() {
                     out.push((format!("{rel}/"), Vec::new()));
                     stack.push(p);
@@ -480,7 +490,9 @@ const SAMPLE_TEXT_SHORT: &str = "Zażółć gęślą jaźń 4711";
 const SAMPLE_SRT: &str = "1\n00:00:00,200 --> 00:00:00,900\nZażółć gęślą jaźń\n\n2\n00:00:01,000 --> 00:00:01,800\nNumer 4711\n";
 
 fn fixture(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(rel)
 }
 
 const SAMPLE_TEXT: &str = "Zażółć gęślą jaźń 4711. Konwersja powinna zachować polskie znaki, \
@@ -578,7 +590,10 @@ fn base_samples(t: &Tools, dir: &Path) -> HashMap<&'static str, PathBuf> {
         std::fs::write(src.join("zdjęcia").join("łódź.svg"), SAMPLE_SVG).unwrap();
         let zip = dir.join("próbka.zip");
         let mut c = Command::new(z);
-        c.args(["a", "-tzip", "-mcu=on", "-y"]).arg(&zip).arg(".").current_dir(&src);
+        c.args(["a", "-tzip", "-mcu=on", "-y"])
+            .arg(&zip)
+            .arg(".")
+            .current_dir(&src);
         if run(&mut c, 60).is_ok() && zip.is_file() {
             m.insert("zip", zip);
         }
@@ -649,7 +664,9 @@ fn base_samples(t: &Tools, dir: &Path) -> HashMap<&'static str, PathBuf> {
                     .arg(&raw)
                     .arg("-i")
                     .arg(dir.join("próbka.srt"))
-                    .args(["-map", "0", "-map", "1", "-c", "copy", "-c:s", "mov_text", "-y"])
+                    .args([
+                        "-map", "0", "-map", "1", "-c", "copy", "-c:s", "mov_text", "-y",
+                    ])
                     .arg(&mp4),
                 60,
             )
@@ -873,7 +890,9 @@ fn check_magic(to: &str, out: &Path) -> R<()> {
         "otf" => starts(out, 0, b"OTTO"),
         "woff" => starts(out, 0, b"wOFF"),
         "woff2" => starts(out, 0, b"wOF2"),
-        "vtt" => read_text(out).trim_start_matches('\u{feff}').starts_with("WEBVTT"),
+        "vtt" => read_text(out)
+            .trim_start_matches('\u{feff}')
+            .starts_with("WEBVTT"),
         "fb2" => read_text(out).contains("FictionBook"),
         _ => true,
     };
@@ -912,8 +931,17 @@ fn check_archive(t: &Tools, input: &Path, out: &Path) -> R<String> {
     let b = t.archive_tree(out)?;
     let files = |v: &Vec<(String, Vec<u8>)>| v.iter().filter(|(n, _)| !n.ends_with('/')).count();
     if a != b {
-        let names = |v: &Vec<(String, Vec<u8>)>| v.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>().join(", ");
-        return Err(format!("inna zawartość: [{}] zamiast [{}]", names(&b), names(&a)));
+        let names = |v: &Vec<(String, Vec<u8>)>| {
+            v.iter()
+                .map(|(n, _)| n.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        return Err(format!(
+            "inna zawartość: [{}] zamiast [{}]",
+            names(&b),
+            names(&a)
+        ));
     }
     Ok(format!("{} plików, zawartość zgodna", files(&a)))
 }
@@ -935,7 +963,9 @@ fn check_subtitles(to: &str, out: &Path) -> R<String> {
         // z pliku wideo czasy mogą być przesunięte o kilkadziesiąt ms (start strumienia)
         "srt" => text.contains("-->") && text.contains("00:00:01,0"),
         "vtt" => text.contains("-->") && text.contains("00:01.0"),
-        "ass" => text.contains("[Events]") && text.contains("Dialogue:") && text.contains("0:00:01.0"),
+        "ass" => {
+            text.contains("[Events]") && text.contains("Dialogue:") && text.contains("0:00:01.0")
+        }
         _ => false,
     };
     if !ok {

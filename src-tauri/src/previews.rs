@@ -24,7 +24,10 @@ fn run_ok(cmd: &mut Command) -> anyhow::Result<std::process::Output> {
     if !out.status.success() {
         anyhow::bail!(
             "{}",
-            String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("błąd programu")
+            String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .last()
+                .unwrap_or("błąd programu")
         );
     }
     Ok(out)
@@ -87,7 +90,15 @@ pub fn image_thumbnail(magick: &Path, image: &Path, size: u32) -> anyhow::Result
             .arg("-auto-orient")
             .arg("-thumbnail")
             .arg(format!("{size}x{size}>"))
-            .args(["-background", "white", "-alpha", "remove", "-quality", "72", "JPEG:-"]),
+            .args([
+                "-background",
+                "white",
+                "-alpha",
+                "remove",
+                "-quality",
+                "72",
+                "JPEG:-",
+            ]),
     )?;
     Ok(data_url("image/jpeg", &out.stdout))
 }
@@ -128,7 +139,12 @@ pub fn ocr_preview(
                 .pdftoppm
                 .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("brak programu Poppler"))?;
-            run_ok(Command::new(ppm).args(["-r", "300", "-png"]).arg(input).arg(dir.join("s")))?;
+            run_ok(
+                Command::new(ppm)
+                    .args(["-r", "300", "-png"])
+                    .arg(input)
+                    .arg(dir.join("s")),
+            )?;
             sorted_files(&dir, "png")
         } else {
             let mut src = input.as_os_str().to_os_string();
@@ -152,15 +168,20 @@ pub fn ocr_preview(
             if !out.status.success() {
                 anyhow::bail!(
                     "Tesseract: {}",
-                    String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("")
+                    String::from_utf8_lossy(&out.stderr)
+                        .lines()
+                        .last()
+                        .unwrap_or("")
                 );
             }
             let page = tools::parse_tsv(&String::from_utf8_lossy(&out.stdout));
-            let preview = run_ok(
-                Command::new(magick)
-                    .arg(p)
-                    .args(["-resize", "1100x1100>", "-quality", "75", "JPEG:-"]),
-            )?;
+            let preview = run_ok(Command::new(magick).arg(p).args([
+                "-resize",
+                "1100x1100>",
+                "-quality",
+                "75",
+                "JPEG:-",
+            ]))?;
             result.push(OcrPreviewPage {
                 image: data_url("image/jpeg", &preview.stdout),
                 page,
@@ -193,7 +214,8 @@ pub fn estimate_images(
         let (mut sample_in, mut sample_out) = (0u64, 0u64);
         // największe pliki dają pewniejszy wynik
         let mut sample: Vec<&PathBuf> = paths.iter().collect();
-        sample.sort_by_key(|p| std::cmp::Reverse(std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)));
+        sample
+            .sort_by_key(|p| std::cmp::Reverse(std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)));
         for (i, p) in sample.into_iter().take(3).enumerate() {
             let from = formats::ext_of(p);
             let out = dir.join(format!("{i}.{to}"));

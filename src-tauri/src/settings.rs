@@ -86,7 +86,13 @@ impl Preset {
 
 pub fn builtin_presets() -> Vec<Preset> {
     use Category::*;
-    let p = |id: &str, name: &str, en: &str, icon: &str, cats: Vec<Category>, to: &str, options: Options| Preset {
+    let p = |id: &str,
+             name: &str,
+             en: &str,
+             icon: &str,
+             cats: Vec<Category>,
+             to: &str,
+             options: Options| Preset {
         id: id.into(),
         name: name.into(),
         name_en: Some(en.into()),

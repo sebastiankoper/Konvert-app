@@ -37,17 +37,15 @@ fn manager() -> Arc<JobManager> {
 
 fn scratch(tag: &str) -> PathBuf {
     static N: AtomicUsize = AtomicUsize::new(0);
-    let d = setup().1.join(format!("{tag}-{}", N.fetch_add(1, Ordering::Relaxed)));
+    let d = setup()
+        .1
+        .join(format!("{tag}-{}", N.fetch_add(1, Ordering::Relaxed)));
     std::fs::create_dir_all(&d).unwrap();
     d
 }
 
 fn program(id: &str) -> Option<PathBuf> {
-    manager()
-        .registry
-        .read()
-        .unwrap()
-        .program_path(id)
+    manager().registry.read().unwrap().program_path(id)
 }
 
 /// Program potrzebny do testu; `None` = pomiń test (chyba że CI wymaga wszystkich).
@@ -63,7 +61,9 @@ fn need(id: &str) -> Option<PathBuf> {
 }
 
 fn fixture(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(rel)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(rel)
 }
 
 fn run(cmd: &mut Command) -> R<String> {
@@ -89,7 +89,10 @@ fn wait(submit: impl FnOnce(Emit)) -> JobUpdate {
         let u = rx
             .recv_timeout(Duration::from_secs(900))
             .expect("zadanie nie skończyło się w 15 min");
-        if matches!(u.status, JobStatus::Done | JobStatus::Error | JobStatus::Cancelled) {
+        if matches!(
+            u.status,
+            JobStatus::Done | JobStatus::Error | JobStatus::Cancelled
+        ) {
             return u;
         }
     }
@@ -112,7 +115,12 @@ fn convert(input: &Path, to: &str, options: Options, out_dir: &Path) -> PathBuf 
     };
     let m = manager();
     let u = wait(|e| m.submit(job, e));
-    assert_eq!(u.status, JobStatus::Done, "konwersja {input:?} → {to}: {:?}", u.error);
+    assert_eq!(
+        u.status,
+        JobStatus::Done,
+        "konwersja {input:?} → {to}: {:?}",
+        u.error
+    );
     PathBuf::from(u.output.unwrap())
 }
 
@@ -149,10 +157,15 @@ fn pdf_text(pdf: &Path) -> String {
 /// Obrót strony (/Rotate) z `qpdf --json`.
 fn page_rotation(pdf: &Path, page: usize) -> i64 {
     let qpdf = program("qpdf").expect("qpdf");
-    let json = run(Command::new(qpdf).args(["--json", "--json-key=pages", "--json-key=qpdf"]).arg(pdf)).unwrap();
+    let json = run(Command::new(qpdf)
+        .args(["--json", "--json-key=pages", "--json-key=qpdf"])
+        .arg(pdf))
+    .unwrap();
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
     let obj = v["pages"][page - 1]["object"].as_str().unwrap();
-    v["qpdf"][1][format!("obj:{obj}")]["value"]["/Rotate"].as_i64().unwrap_or(0)
+    v["qpdf"][1][format!("obj:{obj}")]["value"]["/Rotate"]
+        .as_i64()
+        .unwrap_or(0)
 }
 
 fn magick() -> PathBuf {
@@ -176,7 +189,11 @@ fn identify(file: &Path, fmt: &str) -> String {
 fn ffprobe_like(file: &Path) -> String {
     // ffmpeg -i bez wyjścia: opis strumieni na stderr
     let ff = program("ffmpeg").expect("ffmpeg");
-    let out = Command::new(ff).args(["-hide_banner", "-i"]).arg(file).output().unwrap();
+    let out = Command::new(ff)
+        .args(["-hide_banner", "-i"])
+        .arg(file)
+        .output()
+        .unwrap();
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
@@ -195,10 +212,22 @@ fn heavy_pdf(dir: &Path) -> PathBuf {
     let pdf = dir.join("ciężki.pdf");
     let img = dir.join("szum.png");
     run(Command::new(magick())
-        .args(["-size", "2000x2800", "plasma:", "-blur", "0x1", "+noise", "Gaussian"])
+        .args([
+            "-size",
+            "2000x2800",
+            "plasma:",
+            "-blur",
+            "0x1",
+            "+noise",
+            "Gaussian",
+        ])
         .arg(&img))
     .unwrap();
-    run(Command::new(magick()).arg(&img).args(["-quality", "100", "-density", "200"]).arg(&pdf)).unwrap();
+    run(Command::new(magick())
+        .arg(&img)
+        .args(["-quality", "100", "-density", "200"])
+        .arg(&pdf))
+    .unwrap();
     pdf
 }
 
@@ -218,20 +247,54 @@ fn pdf_merge_reorder_rotate_and_delete() {
     assert!(n_umowa >= 2);
     // umowa: strona 2, potem faktura obrócona, potem umowa strona 1; reszta umowy usunięta
     let pages = vec![
-        PdfPage { path: umowa.clone(), page: 2, rotate: 0 },
-        PdfPage { path: faktura.clone(), page: 1, rotate: 90 },
-        PdfPage { path: umowa.clone(), page: 1, rotate: 0 },
+        PdfPage {
+            path: umowa.clone(),
+            page: 2,
+            rotate: 0,
+        },
+        PdfPage {
+            path: faktura.clone(),
+            page: 1,
+            rotate: 90,
+        },
+        PdfPage {
+            path: umowa.clone(),
+            page: 1,
+            rotate: 0,
+        },
     ];
-    let out = tool(Tool::PdfCompose { pages, compress: None, password: None }, &d).unwrap();
-    assert!(out.file_name().unwrap().to_string_lossy().contains("połączony"), "{out:?}");
+    let out = tool(
+        Tool::PdfCompose {
+            pages,
+            compress: None,
+            password: None,
+        },
+        &d,
+    )
+    .unwrap();
+    assert!(
+        out.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .contains("połączony"),
+        "{out:?}"
+    );
     assert_eq!(pdf_pages(&out), 3);
     assert_eq!(page_rotation(&out, 2), 90);
     assert_eq!(page_rotation(&out, 1), 0);
     let text = pdf_text(&out);
     let p1 = text.split('\u{c}').next().unwrap();
     let orig2 = pdf_text(&umowa).split('\u{c}').nth(1).unwrap().to_string();
-    let first_line = orig2.lines().find(|l| !l.trim().is_empty()).unwrap().trim().to_string();
-    assert!(p1.contains(&first_line), "pierwsza strona wyniku to nie strona 2 umowy");
+    let first_line = orig2
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap()
+        .trim()
+        .to_string();
+    assert!(
+        p1.contains(&first_line),
+        "pierwsza strona wyniku to nie strona 2 umowy"
+    );
 }
 
 #[test]
@@ -244,24 +307,50 @@ fn pdf_merge_compress_and_password() {
     let heavy = heavy_pdf(&d);
     let umowa = fixture("pdf/umowa.pdf");
     let pages = vec![
-        PdfPage { path: heavy.clone(), page: 1, rotate: 0 },
-        PdfPage { path: umowa.clone(), page: 1, rotate: 0 },
+        PdfPage {
+            path: heavy.clone(),
+            page: 1,
+            rotate: 0,
+        },
+        PdfPage {
+            path: umowa.clone(),
+            page: 1,
+            rotate: 0,
+        },
     ];
     let out = tool(
-        Tool::PdfCompose { pages, compress: Some(Quality::Medium), password: Some("Tajne123".into()) },
+        Tool::PdfCompose {
+            pages,
+            compress: Some(Quality::Medium),
+            password: Some("Tajne123".into()),
+        },
         &d,
     )
     .unwrap();
     let qpdf = program("qpdf").unwrap();
     // bez hasła nie da się otworzyć
-    let st = Command::new(&qpdf).arg("--requires-password").arg(&out).status().unwrap();
+    let st = Command::new(&qpdf)
+        .arg("--requires-password")
+        .arg(&out)
+        .status()
+        .unwrap();
     assert_eq!(st.code(), Some(0), "plik nie wymaga hasła");
     // z hasłem: 2 strony, tekst umowy, mniejszy niż suma wejść
     let plain = d.join("odszyfrowany.pdf");
-    run(Command::new(&qpdf).arg("--password=Tajne123").arg("--decrypt").arg(&out).arg(&plain)).unwrap();
+    run(Command::new(&qpdf)
+        .arg("--password=Tajne123")
+        .arg("--decrypt")
+        .arg(&out)
+        .arg(&plain))
+    .unwrap();
     assert_eq!(pdf_pages(&plain), 2);
     assert!(pdf_text(&plain).contains("Wynajmujący"));
-    assert!(size(&out) < size(&heavy) / 2, "kompresja nie zadziałała: {} → {}", size(&heavy), size(&out));
+    assert!(
+        size(&out) < size(&heavy) / 2,
+        "kompresja nie zadziałała: {} → {}",
+        size(&heavy),
+        size(&out)
+    );
 }
 
 #[test]
@@ -274,43 +363,95 @@ fn pdf_split_each_page_and_ranges() {
     let src = fixture("pdf/report.pdf");
     let n = pdf_pages(&src);
     assert!(n >= 2, "raport ma {n} stron");
-    let dir = tool(Tool::PdfSplit { input: src.clone(), ranges: None }, &d).unwrap();
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).collect();
+    let dir = tool(
+        Tool::PdfSplit {
+            input: src.clone(),
+            ranges: None,
+        },
+        &d,
+    )
+    .unwrap();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
     files.sort();
     assert_eq!(files.len(), n);
     assert!(files.iter().all(|f| pdf_pages(f) == 1));
 
-    let dir = tool(Tool::PdfSplit { input: src.clone(), ranges: Some("1, 2-".into()) }, &d).unwrap();
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).collect();
+    let dir = tool(
+        Tool::PdfSplit {
+            input: src.clone(),
+            ranges: Some("1, 2-".into()),
+        },
+        &d,
+    )
+    .unwrap();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
     files.sort();
     assert_eq!(files.len(), 2, "{files:?}");
     let counts: Vec<usize> = files.iter().map(|f| pdf_pages(f)).collect();
     assert_eq!(counts.iter().sum::<usize>(), n);
 
-    let bad = tool(Tool::PdfSplit { input: src, ranges: Some("5-2".into()) }, &d).unwrap_err();
+    let bad = tool(
+        Tool::PdfSplit {
+            input: src,
+            ranges: Some("5-2".into()),
+        },
+        &d,
+    )
+    .unwrap_err();
     assert!(bad.contains("zakres"), "{bad}");
 }
 
 #[test]
 #[ignore = "prawdziwe programy; uruchamiaj z --ignored"]
 fn pdf_compress_keeps_look() {
-    if need("ghostscript").is_none() || need("imagemagick").is_none() || need("pdftoppm").is_none() {
+    if need("ghostscript").is_none() || need("imagemagick").is_none() || need("pdftoppm").is_none()
+    {
         return;
     }
     let d = scratch("zmniejsz");
     let heavy = heavy_pdf(&d);
-    let out = tool(Tool::PdfCompress { input: heavy.clone(), level: Quality::Medium }, &d).unwrap();
+    let out = tool(
+        Tool::PdfCompress {
+            input: heavy.clone(),
+            level: Quality::Medium,
+        },
+        &d,
+    )
+    .unwrap();
     let (a, b) = (size(&heavy), size(&out));
     assert!(b * 3 < a, "za słaba kompresja: {a} → {b}");
     // wygląd: obie strony wyrenderowane i porównane
     let ppm = program("pdftoppm").unwrap();
     for (p, name) in [(&heavy, "a"), (&out, "b")] {
-        run(Command::new(&ppm).args(["-r", "30", "-png", "-singlefile"]).arg(p).arg(d.join(name))).unwrap();
+        run(Command::new(&ppm)
+            .args(["-r", "30", "-png", "-singlefile"])
+            .arg(p)
+            .arg(d.join(name)))
+        .unwrap();
     }
     let diff = run(Command::new(magick())
         .arg(d.join("a.png"))
         .arg(d.join("b.png"))
-        .args(["-blur", "0x2", "-compose", "difference", "-composite", "-colorspace", "gray", "-format", "%[fx:mean]", "info:"]))
+        .args([
+            "-blur",
+            "0x2",
+            "-compose",
+            "difference",
+            "-composite",
+            "-colorspace",
+            "gray",
+            "-format",
+            "%[fx:mean]",
+            "info:",
+        ]))
     .unwrap();
     let diff: f64 = diff.trim().parse().unwrap();
     assert!(diff < 0.06, "po kompresji strona wygląda inaczej ({diff})");
@@ -324,25 +465,71 @@ fn pdf_password_roundtrip() {
     }
     let d = scratch("hasło");
     let src = fixture("pdf/umowa.pdf");
-    let locked = tool(Tool::PdfProtect { input: src.clone(), password: "zażółć".into() }, &d).unwrap();
+    let locked = tool(
+        Tool::PdfProtect {
+            input: src.clone(),
+            password: "zażółć".into(),
+        },
+        &d,
+    )
+    .unwrap();
     let qpdf = program("qpdf").unwrap();
-    assert_eq!(Command::new(&qpdf).arg("--requires-password").arg(&locked).status().unwrap().code(), Some(0));
-    let wrong = tool(Tool::PdfUnlock { input: locked.clone(), password: "zle".into() }, &d).unwrap_err();
+    assert_eq!(
+        Command::new(&qpdf)
+            .arg("--requires-password")
+            .arg(&locked)
+            .status()
+            .unwrap()
+            .code(),
+        Some(0)
+    );
+    let wrong = tool(
+        Tool::PdfUnlock {
+            input: locked.clone(),
+            password: "zle".into(),
+        },
+        &d,
+    )
+    .unwrap_err();
     assert!(wrong.contains("hasło"), "{wrong}");
-    let open = tool(Tool::PdfUnlock { input: locked, password: "zażółć".into() }, &d).unwrap();
-    assert_eq!(Command::new(&qpdf).arg("--requires-password").arg(&open).status().unwrap().code(), Some(2));
+    let open = tool(
+        Tool::PdfUnlock {
+            input: locked,
+            password: "zażółć".into(),
+        },
+        &d,
+    )
+    .unwrap();
+    assert_eq!(
+        Command::new(&qpdf)
+            .arg("--requires-password")
+            .arg(&open)
+            .status()
+            .unwrap()
+            .code(),
+        Some(2)
+    );
     assert_eq!(pdf_text(&open), pdf_text(&src));
 }
 
 /// Struktura PDF/A: metadane pdfaid i „output intent”; z veraPDF w PATH pełna walidacja.
 fn assert_pdfa(pdf: &Path) {
     let qpdf = program("qpdf").expect("qpdf");
-    let qdf = run(Command::new(qpdf).args(["--qdf", "--object-streams=disable"]).arg(pdf).arg("-")).unwrap_or_else(
-        |_| String::from_utf8_lossy(&std::fs::read(pdf).unwrap()).into_owned(),
+    let qdf = run(Command::new(qpdf)
+        .args(["--qdf", "--object-streams=disable"])
+        .arg(pdf)
+        .arg("-"))
+    .unwrap_or_else(|_| String::from_utf8_lossy(&std::fs::read(pdf).unwrap()).into_owned());
+    assert!(
+        qdf.contains("pdfaid:part") && qdf.contains("/OutputIntents"),
+        "brak znaczników PDF/A w {pdf:?}"
     );
-    assert!(qdf.contains("pdfaid:part") && qdf.contains("/OutputIntents"), "brak znaczników PDF/A w {pdf:?}");
     if let Ok(vera) = which("verapdf") {
-        let out = Command::new(vera).args(["--flavour", "2b", "--format", "text"]).arg(pdf).output().unwrap();
+        let out = Command::new(vera)
+            .args(["--flavour", "2b", "--format", "text"])
+            .arg(pdf)
+            .output()
+            .unwrap();
         let txt = String::from_utf8_lossy(&out.stdout);
         assert!(txt.contains("PASS"), "veraPDF odrzucił {pdf:?}:\n{txt}");
         eprintln!("veraPDF: {}", txt.trim());
@@ -352,7 +539,11 @@ fn assert_pdfa(pdf: &Path) {
 fn which(name: &str) -> Result<PathBuf, ()> {
     let path = std::env::var_os("PATH").ok_or(())?;
     for dir in std::env::split_paths(&path) {
-        for cand in [dir.join(name), dir.join(format!("{name}.bat")), dir.join(format!("{name}.exe"))] {
+        for cand in [
+            dir.join(name),
+            dir.join(format!("{name}.bat")),
+            dir.join(format!("{name}.exe")),
+        ] {
             if cand.is_file() {
                 return Ok(cand);
             }
@@ -379,9 +570,18 @@ fn pdfa_from_pdf_tool_and_from_word_preset() {
         return;
     }
     let md = d.join("pismo.md");
-    std::fs::write(&md, "# Wniosek\n\nZażółć gęślą jaźń 4711. Proszę o wydanie zaświadczenia.\n").unwrap();
+    std::fs::write(
+        &md,
+        "# Wniosek\n\nZażółć gęślą jaźń 4711. Proszę o wydanie zaświadczenia.\n",
+    )
+    .unwrap();
     let docx = convert(&md, "docx", Options::default(), &d);
-    let opts = Options { pdfa: true, max_mb: Some(5.0), grayscale: true, ..Default::default() };
+    let opts = Options {
+        pdfa: true,
+        max_mb: Some(5.0),
+        grayscale: true,
+        ..Default::default()
+    };
     let pdf = convert(&docx, "pdf", opts.clone(), &d);
     assert_pdfa(&pdf);
     assert!(pdf_text(&pdf).contains("Zażółć gęślą jaźń 4711"));
@@ -400,8 +600,20 @@ fn pdf_to_pdf_shrinks_to_target_size() {
     let d = scratch("pdf-rozmiar");
     let heavy = heavy_pdf(&d);
     let limit = (size(&heavy) as f64 / 1024.0 / 1024.0 / 4.0).max(0.2);
-    let out = convert(&heavy, "pdf", Options { max_mb: Some(limit), ..Default::default() }, &d);
-    assert!(size(&out) as f64 <= limit * 1024.0 * 1024.0, "{} B > {limit} MB", size(&out));
+    let out = convert(
+        &heavy,
+        "pdf",
+        Options {
+            max_mb: Some(limit),
+            ..Default::default()
+        },
+        &d,
+    );
+    assert!(
+        size(&out) as f64 <= limit * 1024.0 * 1024.0,
+        "{} B > {limit} MB",
+        size(&out)
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -409,11 +621,23 @@ fn pdf_to_pdf_shrinks_to_target_size() {
 
 fn text_image(dir: &Path, rotate: f64) -> PathBuf {
     let png = dir.join("skan.png");
-    let font = ["/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", "C:\\Windows\\Fonts\\times.ttf", "C:\\Windows\\Fonts\\arial.ttf"]
-        .into_iter()
-        .find(|f| Path::new(f).is_file());
+    let font = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+        "C:\\Windows\\Fonts\\times.ttf",
+        "C:\\Windows\\Fonts\\arial.ttf",
+    ]
+    .into_iter()
+    .find(|f| Path::new(f).is_file());
     let mut c = Command::new(magick());
-    c.args(["-size", "1700x700", "xc:white", "-fill", "black", "-pointsize", "46"]);
+    c.args([
+        "-size",
+        "1700x700",
+        "xc:white",
+        "-fill",
+        "black",
+        "-pointsize",
+        "46",
+    ]);
     if let Some(f) = font {
         c.arg("-font").arg(f);
     }
@@ -422,14 +646,29 @@ fn text_image(dir: &Path, rotate: f64) -> PathBuf {
         .args(["-annotate", "+80+370", "Termin: 14 dni, sygnatura 4711"])
         .args(["-background", "white", "-rotate"])
         .arg(rotate.to_string())
-        .args(["-attenuate", "0.15", "+noise", "Gaussian", "-colorspace", "gray"])
+        .args([
+            "-attenuate",
+            "0.15",
+            "+noise",
+            "Gaussian",
+            "-colorspace",
+            "gray",
+        ])
         .arg(&png);
     run(&mut c).unwrap();
     png
 }
 
 fn ocr_words_ok(text: &str) {
-    for w in ["Urząd", "Skarbowy", "Łodzi", "Wezwanie", "złożenia", "wyjaśnień", "4711"] {
+    for w in [
+        "Urząd",
+        "Skarbowy",
+        "Łodzi",
+        "Wezwanie",
+        "złożenia",
+        "wyjaśnień",
+        "4711",
+    ] {
         assert!(text.contains(w), "OCR nie rozpoznał „{w}”:\n{text}");
     }
 }
@@ -443,7 +682,17 @@ fn ocr_image_to_txt_docx_and_searchable_pdf() {
     let d = scratch("ocr");
     let img = text_image(&d, 0.0);
     let ocr = |format, deskew, text: Option<String>| {
-        tool(Tool::Ocr { input: img.clone(), lang: "pol+eng".into(), format, deskew, text }, &d).unwrap()
+        tool(
+            Tool::Ocr {
+                input: img.clone(),
+                lang: "pol+eng".into(),
+                format,
+                deskew,
+                text,
+            },
+            &d,
+        )
+        .unwrap()
     };
     let txt = ocr(OcrFormat::Txt, false, None);
     ocr_words_ok(&std::fs::read_to_string(&txt).unwrap());
@@ -454,9 +703,19 @@ fn ocr_image_to_txt_docx_and_searchable_pdf() {
         let back = run(Command::new(pandoc).arg(&docx).args(["-t", "plain"])).unwrap();
         ocr_words_ok(&back);
         // tekst poprawiony przez użytkownika trafia do dokumentu
-        let edited = ocr(OcrFormat::Docx, false, Some("Poprawiony tekst: zażółć 4711\n\nDrugi akapit".into()));
-        let back = run(Command::new(program("pandoc").unwrap()).arg(&edited).args(["-t", "plain"])).unwrap();
-        assert!(back.contains("Poprawiony tekst: zażółć 4711") && back.contains("Drugi akapit"), "{back}");
+        let edited = ocr(
+            OcrFormat::Docx,
+            false,
+            Some("Poprawiony tekst: zażółć 4711\n\nDrugi akapit".into()),
+        );
+        let back = run(Command::new(program("pandoc").unwrap())
+            .arg(&edited)
+            .args(["-t", "plain"]))
+        .unwrap();
+        assert!(
+            back.contains("Poprawiony tekst: zażółć 4711") && back.contains("Drugi akapit"),
+            "{back}"
+        );
     }
     if need("pdftotext").is_some() {
         let pdf = ocr(OcrFormat::Pdf, false, None);
@@ -473,7 +732,13 @@ fn ocr_crooked_scan_and_scanned_pdf() {
     let d = scratch("ocr-krzywy");
     let img = text_image(&d, 4.0);
     let txt = tool(
-        Tool::Ocr { input: img.clone(), lang: "pol".into(), format: OcrFormat::Txt, deskew: true, text: None },
+        Tool::Ocr {
+            input: img.clone(),
+            lang: "pol".into(),
+            format: OcrFormat::Txt,
+            deskew: true,
+            text: None,
+        },
         &d,
     )
     .unwrap();
@@ -481,10 +746,23 @@ fn ocr_crooked_scan_and_scanned_pdf() {
 
     // PDF bez warstwy tekstu (sam obraz strony) → PDF z tekstem
     let scan_pdf = d.join("skan.pdf");
-    run(Command::new(magick()).arg(&img).args(["-density", "150"]).arg(&scan_pdf)).unwrap();
-    assert!(pdf_text(&scan_pdf).trim().is_empty(), "próbka miała już tekst");
+    run(Command::new(magick())
+        .arg(&img)
+        .args(["-density", "150"])
+        .arg(&scan_pdf))
+    .unwrap();
+    assert!(
+        pdf_text(&scan_pdf).trim().is_empty(),
+        "próbka miała już tekst"
+    );
     let pdf = tool(
-        Tool::Ocr { input: scan_pdf, lang: "pol+eng".into(), format: OcrFormat::Pdf, deskew: true, text: None },
+        Tool::Ocr {
+            input: scan_pdf,
+            lang: "pol+eng".into(),
+            format: OcrFormat::Pdf,
+            deskew: true,
+            text: None,
+        },
         &d,
     )
     .unwrap();
@@ -494,14 +772,22 @@ fn ocr_crooked_scan_and_scanned_pdf() {
 #[test]
 #[ignore = "prawdziwe programy; uruchamiaj z --ignored"]
 fn ocr_preview_gives_confidence_and_boxes() {
-    let Some(tess) = need("tesseract") else { return };
+    let Some(tess) = need("tesseract") else {
+        return;
+    };
     if need("imagemagick").is_none() {
         return;
     }
     let d = scratch("ocr-podgląd");
     let img = text_image(&d, 0.0);
-    let out = konvert_lib::engines::tools::tsv_command(&tess, &img, "pol").output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = konvert_lib::engines::tools::tsv_command(&tess, &img, "pol")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let page = konvert_lib::engines::tools::parse_tsv(&String::from_utf8_lossy(&out.stdout));
     ocr_words_ok(&page.text);
     assert_eq!((page.width, page.height), (1700, 700));
@@ -520,18 +806,37 @@ fn photos_resize_weight_and_remove_gps() {
     }
     let d = scratch("zdjęcia");
     let src = fixture("image/zdjecie-gps.jpg");
-    assert!(!identify(&src, "%[EXIF:GPSLatitude]").trim().is_empty(), "próbka bez GPS");
-    let opts = Options { max_side: Some(1200), max_kb: Some(120), strip_metadata: true, ..Default::default() };
+    assert!(
+        !identify(&src, "%[EXIF:GPSLatitude]").trim().is_empty(),
+        "próbka bez GPS"
+    );
+    let opts = Options {
+        max_side: Some(1200),
+        max_kb: Some(120),
+        strip_metadata: true,
+        ..Default::default()
+    };
     for to in ["jpg", "webp"] {
         let out = convert(&src, to, opts.clone(), &d);
         let wh = identify(&out, "%w %h");
         assert_eq!(wh.trim(), "1200 800", "{to}: {wh}");
         assert!(size(&out) <= 125 * 1024, "{to}: {} B", size(&out));
         let meta = identify(&out, "%[EXIF:*]");
-        assert!(!meta.contains("GPS") && !meta.contains("Konvert Test Camera"), "{to}: zostały metadane: {meta}");
+        assert!(
+            !meta.contains("GPS") && !meta.contains("Konvert Test Camera"),
+            "{to}: zostały metadane: {meta}"
+        );
     }
     // ten sam format bez usuwania metadanych: GPS zostaje, wymiar w procentach
-    let out = convert(&src, "jpg", Options { scale_percent: Some(50), ..Default::default() }, &d);
+    let out = convert(
+        &src,
+        "jpg",
+        Options {
+            scale_percent: Some(50),
+            ..Default::default()
+        },
+        &d,
+    );
     assert_eq!(identify(&out, "%w %h").trim(), "1200 800");
     assert!(!identify(&out, "%[EXIF:GPSLatitude]").trim().is_empty());
 }
@@ -544,18 +849,39 @@ fn photo_watermark_is_in_corner() {
     }
     let d = scratch("znak");
     let src = fixture("image/zdjecie-gps.jpg");
-    let plain = convert(&src, "png", Options { max_side: Some(1200), ..Default::default() }, &d);
+    let plain = convert(
+        &src,
+        "png",
+        Options {
+            max_side: Some(1200),
+            ..Default::default()
+        },
+        &d,
+    );
     let marked = convert(
         &src,
         "png",
-        Options { max_side: Some(1200), watermark: Some("© Konvert 4711".into()), ..Default::default() },
+        Options {
+            max_side: Some(1200),
+            watermark: Some("© Konvert 4711".into()),
+            ..Default::default()
+        },
         &d,
     );
     let region = |geom: &str| -> f64 {
-        let v = run(Command::new(magick())
-            .arg(&plain)
-            .arg(&marked)
-            .args(["-crop", geom, "+repage", "-compose", "difference", "-composite", "-colorspace", "gray", "-format", "%[fx:mean]", "info:"]))
+        let v = run(Command::new(magick()).arg(&plain).arg(&marked).args([
+            "-crop",
+            geom,
+            "+repage",
+            "-compose",
+            "difference",
+            "-composite",
+            "-colorspace",
+            "gray",
+            "-format",
+            "%[fx:mean]",
+            "info:",
+        ]))
         .unwrap();
         v.trim().parse().unwrap()
     };
@@ -576,7 +902,18 @@ fn sample_video(dir: &Path, seconds: u32) -> PathBuf {
         .arg(format!("testsrc2=size=1280x720:rate=30:duration={seconds}"))
         .args(["-f", "lavfi", "-i"])
         .arg(format!("sine=frequency=500:duration={seconds}"))
-        .args(["-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-c:a", "aac", "-shortest", "-y"])
+        .args([
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-crf",
+            "12",
+            "-c:a",
+            "aac",
+            "-shortest",
+            "-y",
+        ])
         .arg(&mp4))
     .unwrap();
     mp4
@@ -590,7 +927,13 @@ fn video_trim_resolution_and_target_size() {
     }
     let d = scratch("wideo");
     let src = sample_video(&d, 12);
-    let opts = Options { trim_start: Some(2.0), trim_end: Some(9.0), height: Some(360), max_mb: Some(1.0), ..Default::default() };
+    let opts = Options {
+        trim_start: Some(2.0),
+        trim_end: Some(9.0),
+        height: Some(360),
+        max_mb: Some(1.0),
+        ..Default::default()
+    };
     let out = convert(&src, "mp4", opts, &d);
     let info = ffprobe_like(&out);
     assert!(info.contains("640x360"), "{info}");
@@ -600,7 +943,16 @@ fn video_trim_resolution_and_target_size() {
     assert!(info.contains("Audio:"), "zgubiony dźwięk");
 
     // WebM bez powiększania (wysokość większa niż oryginał)
-    let out = convert(&src, "webm", Options { height: Some(1080), trim_end: Some(2.0), ..Default::default() }, &d);
+    let out = convert(
+        &src,
+        "webm",
+        Options {
+            height: Some(1080),
+            trim_end: Some(2.0),
+            ..Default::default()
+        },
+        &d,
+    );
     assert!(ffprobe_like(&out).contains("1280x720"));
 }
 
@@ -612,8 +964,21 @@ fn video_frames_every_half_second() {
     }
     let d = scratch("klatki");
     let src = sample_video(&d, 3);
-    let dir = convert(&src, "jpg", Options { frame_every: Some(0.5), height: Some(240), ..Default::default() }, &d);
-    let files: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).collect();
+    let dir = convert(
+        &src,
+        "jpg",
+        Options {
+            frame_every: Some(0.5),
+            height: Some(240),
+            ..Default::default()
+        },
+        &d,
+    );
+    let files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
     assert!((5..=7).contains(&files.len()), "{} klatek", files.len());
     assert_eq!(identify(&files[0], "%h").trim(), "240");
 }
@@ -627,15 +992,49 @@ fn music_320_keeps_cover() {
     }
     let d = scratch("muzyka");
     let cover = d.join("okładka.png");
-    run(Command::new(magick()).args(["-size", "300x300", "gradient:red-blue"]).arg(&cover)).unwrap();
+    run(Command::new(magick())
+        .args(["-size", "300x300", "gradient:red-blue"])
+        .arg(&cover))
+    .unwrap();
     let flac = d.join("utwór.flac");
     run(Command::new(&ff)
-        .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=5", "-i"])
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=5",
+            "-i",
+        ])
         .arg(&cover)
-        .args(["-map", "0", "-map", "1", "-c:a", "flac", "-c:v", "png", "-disposition:v", "attached_pic", "-metadata", "title=Zażółć", "-y"])
+        .args([
+            "-map",
+            "0",
+            "-map",
+            "1",
+            "-c:a",
+            "flac",
+            "-c:v",
+            "png",
+            "-disposition:v",
+            "attached_pic",
+            "-metadata",
+            "title=Zażółć",
+            "-y",
+        ])
         .arg(&flac))
     .unwrap();
-    let mp3 = convert(&flac, "mp3", Options { audio_kbps: Some(320), ..Default::default() }, &d);
+    let mp3 = convert(
+        &flac,
+        "mp3",
+        Options {
+            audio_kbps: Some(320),
+            ..Default::default()
+        },
+        &d,
+    );
     let info = ffprobe_like(&mp3);
     assert!(info.contains("320 kb/s"), "{info}");
     assert!(info.contains("attached pic"), "zgubiona okładka: {info}");
@@ -650,8 +1049,21 @@ fn pdf_to_images_selected_pages() {
     }
     let d = scratch("pdf-strony");
     let src = fixture("pdf/report.pdf");
-    let dir = convert(&src, "png", Options { pages: Some("2".into()), dpi: Some(72), ..Default::default() }, &d);
-    let files: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).collect();
+    let dir = convert(
+        &src,
+        "png",
+        Options {
+            pages: Some("2".into()),
+            dpi: Some(72),
+            ..Default::default()
+        },
+        &d,
+    );
+    let files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
     assert_eq!(files.len(), 1, "{files:?}");
     assert!(files[0].to_string_lossy().contains("-2.png"), "{files:?}");
     let w: u32 = identify(&files[0], "%w").trim().parse().unwrap();

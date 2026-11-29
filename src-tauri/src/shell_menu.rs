@@ -41,13 +41,25 @@ fn target_label(from_cat: Category, to: &str, en: bool) -> String {
     let up = to.to_uppercase();
     match (from_cat, to) {
         (Category::Video, "jpg" | "png") => {
-            if en { format!("Frames to {up}") } else { format!("Klatki do {up}") }
+            if en {
+                format!("Frames to {up}")
+            } else {
+                format!("Klatki do {up}")
+            }
         }
         (Category::Video, "mp3" | "m4a" | "wav") => {
-            if en { format!("To {up} (audio only)") } else { format!("Na {up} (sam dźwięk)") }
+            if en {
+                format!("To {up} (audio only)")
+            } else {
+                format!("Na {up} (sam dźwięk)")
+            }
         }
         _ => {
-            if en { format!("To {up}") } else { format!("Na {up}") }
+            if en {
+                format!("To {up}")
+            } else {
+                format!("Na {up}")
+            }
         }
     }
 }
@@ -81,7 +93,11 @@ pub fn menu_items(ext: &str, reg: &Registry, presets: &[Preset], en: bool) -> Ve
         extra.push(tool("PDF/A do urzędu", "PDF/A for archiving", "pdf-a"));
     }
     if (cat == Category::Image || cat == Category::Pdf) && tools_ok("tesseract") {
-        extra.push(tool("Tekst ze skanu (Word)", "Text from scan (Word)", "ocr"));
+        extra.push(tool(
+            "Tekst ze skanu (Word)",
+            "Text from scan (Word)",
+            "ocr",
+        ));
     }
     if let Some(first) = extra.first_mut() {
         first.separator_before = !items.is_empty();
@@ -91,7 +107,8 @@ pub fn menu_items(ext: &str, reg: &Registry, presets: &[Preset], en: bool) -> Ve
     let mut first_preset = true;
     for p in presets.iter().filter(|p| p.applies_to(Some(cat))) {
         // zestaw ma sens, gdy jego format docelowy jest osiągalny z tego pliku
-        let reachable = p.merge || p.to == ext || targets.iter().any(|o| o.format == p.to && o.available);
+        let reachable =
+            p.merge || p.to == ext || targets.iter().any(|o| o.format == p.to && o.available);
         if !reachable {
             continue;
         }
@@ -107,7 +124,11 @@ pub fn menu_items(ext: &str, reg: &Registry, presets: &[Preset], en: bool) -> Ve
         first_preset = false;
     }
     items.push(MenuItem {
-        label: if en { "Open in Konvert…".into() } else { "Otwórz w Konvert…".into() },
+        label: if en {
+            "Open in Konvert…".into()
+        } else {
+            "Otwórz w Konvert…".into()
+        },
         args: vec![],
         separator_before: !items.is_empty(),
     });
@@ -138,7 +159,12 @@ mod win {
         }
     }
 
-    pub fn register(exe: &Path, reg: &Registry, presets: &[Preset], en: bool) -> anyhow::Result<usize> {
+    pub fn register(
+        exe: &Path,
+        reg: &Registry,
+        presets: &[Preset],
+        en: bool,
+    ) -> anyhow::Result<usize> {
         unregister();
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let exe_s = exe.display().to_string();
@@ -179,7 +205,9 @@ mod win {
         for f in formats::FORMATS {
             let _ = hkcu.delete_subkey_all(format!(r"{ROOT}\.{}\shell\Konvert", f.ext));
         }
-        for alias in ["jpeg", "tif", "htm", "yml", "markdown", "heif", "aif", "mpeg", "ssa"] {
+        for alias in [
+            "jpeg", "tif", "htm", "yml", "markdown", "heif", "aif", "mpeg", "ssa",
+        ] {
             let _ = hkcu.delete_subkey_all(format!(r"{ROOT}\.{alias}\shell\Konvert"));
         }
     }

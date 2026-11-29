@@ -24,7 +24,10 @@ pub struct Cli {
 impl Cli {
     /// Praca w tle (bez okna).
     pub fn headless(&self) -> bool {
-        matches!(self.action, Action::To(_) | Action::Preset(_) | Action::Tool(_)) && !self.files.is_empty()
+        matches!(
+            self.action,
+            Action::To(_) | Action::Preset(_) | Action::Tool(_)
+        ) && !self.files.is_empty()
     }
 }
 
@@ -77,8 +80,15 @@ mod tests {
         let c = parse(std::slice::from_ref(&me));
         assert_eq!(c.action, Action::Open);
         assert!(!c.headless());
-        let c = parse(&["--preset".into(), "faktury".into(), "/nie/ma/pliku.pdf".into()]);
+        let c = parse(&[
+            "--preset".into(),
+            "faktury".into(),
+            "/nie/ma/pliku.pdf".into(),
+        ]);
         assert!(c.files.is_empty() && !c.headless());
-        assert_eq!(parse(&["--unregister-shell".into()]).action, Action::UnregisterShell);
+        assert_eq!(
+            parse(&["--unregister-shell".into()]).action,
+            Action::UnregisterShell
+        );
     }
 }

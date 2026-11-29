@@ -193,7 +193,10 @@ pub fn parse_probe(stderr: &str) -> ProbeInfo {
                 if info.subtitle_codec.is_none() {
                     info.subtitle_codec = Some(codec.to_string());
                 }
-                if matches!(codec, "subrip" | "srt" | "ass" | "ssa" | "mov_text" | "webvtt" | "text") {
+                if matches!(
+                    codec,
+                    "subrip" | "srt" | "ass" | "ssa" | "mov_text" | "webvtt" | "text"
+                ) {
                     info.text_subtitles = true;
                 }
             }

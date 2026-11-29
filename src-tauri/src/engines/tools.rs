@@ -405,13 +405,14 @@ pub fn plan_tool(
                         _ => "txt",
                     };
                     let mut t = tess_base(tess)
-                        .arg(&list)
-                        .arg(&base)
+                        .arg(list.file_name().unwrap())
+                        .arg(base.file_name().unwrap())
                         .arg("-l")
                         .arg(&lang)
                         .args(["--psm", "1"])
                         .arg(kind);
                     t.prepare_dirs = vec![temp.clone()];
+                    t.cwd = Some(temp.clone());
                     steps.push(t.into());
                     let produced = base.with_extension(kind);
                     match format {
@@ -482,10 +483,17 @@ pub fn compose(qpdf: &Path, pages: &[PdfPage], output: &Path) -> CommandPlan {
     let mut i = 0;
     while i < pages.len() {
         let file = &pages[i].path;
-        let num = |p: u32| if p == 0 { "1-z".to_string() } else { p.to_string() };
+        let num = |p: u32| {
+            if p == 0 {
+                "1-z".to_string()
+            } else {
+                p.to_string()
+            }
+        };
         let mut nums = vec![num(pages[i].page)];
         let mut j = i + 1;
-        while j < pages.len() && &pages[j].path == file && pages[j].page != 0 && pages[i].page != 0 {
+        while j < pages.len() && &pages[j].path == file && pages[j].page != 0 && pages[i].page != 0
+        {
             nums.push(num(pages[j].page));
             j += 1;
         }
@@ -798,7 +806,11 @@ fn ocr_prepare(
     let pdf_deskew = ext == "pdf" && deskew;
     steps.push(Step::Native(Box::new(move || {
         let mut files: Vec<PathBuf> = if direct && !deskew {
-            vec![input.clone()]
+            // kopia pod nazwą ASCII: Tesseract w Windows nie otwiera ścieżek z polskimi znakami
+            std::fs::create_dir_all(&pd)?;
+            let copy = pd.join(format!("s-1.{}", crate::formats::ext_of(&input)));
+            std::fs::copy(&input, &copy)?;
+            vec![copy]
         } else {
             let mut v: Vec<PathBuf> = std::fs::read_dir(&pd)?
                 .flatten()
@@ -825,7 +837,17 @@ fn ocr_prepare(
         if files.is_empty() {
             anyhow::bail!("nie udało się przygotować stron do rozpoznania");
         }
-        let body: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
+        // ścieżki względem katalogu roboczego Tesseracta (też z powodu polskich znaków)
+        let root = l2.parent().unwrap();
+        let body: Vec<String> = files
+            .iter()
+            .map(|f| {
+                f.strip_prefix(root)
+                    .unwrap_or(f)
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect();
         std::fs::create_dir_all(l2.parent().unwrap())?;
         std::fs::write(&l2, body.join("\n") + "\n")?;
         Ok(())
@@ -914,8 +936,16 @@ pub fn tsv_command(tesseract: &Path, image: &Path, lang: &str) -> std::process::
     if let Some(d) = tessdata_dir(tesseract) {
         cmd.arg("--tessdata-dir").arg(d);
     }
-    cmd.arg(image)
-        .arg("stdout")
+    // względna nazwa pliku: Tesseract w Windows nie otwiera ścieżek z polskimi znakami
+    if let (Some(dir), Some(name)) = (
+        image.parent().filter(|d| !d.as_os_str().is_empty()),
+        image.file_name(),
+    ) {
+        cmd.current_dir(dir).arg(name);
+    } else {
+        cmd.arg(image);
+    }
+    cmd.arg("stdout")
         .arg("-l")
         .arg(sanitize_lang(lang))
         .args(["--psm", "1", "tsv"]);
