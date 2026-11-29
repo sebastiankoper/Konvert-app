@@ -48,6 +48,9 @@ impl Engine for Pandoc {
             ("html", "docx") | ("docx", "html") | (_, "epub")
         ) {
             75
+        } else if (from, to) == ("docx", "txt") {
+            // LibreOffice w Windows zawiesza się na niektórych DOCX przy zapisie TXT
+            85
         } else {
             40
         }
