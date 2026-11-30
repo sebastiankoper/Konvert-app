@@ -1,6 +1,6 @@
 [package]
 name = "konvert"
-version = "0.3.2"
+version = "0.3.3"
 description = "Konvert – desktopowy konwerter plików"
 authors = ["Sebastian Koper"]
 edition = "2024"

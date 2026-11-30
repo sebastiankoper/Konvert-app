@@ -133,14 +133,21 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/fetch-engines.ps1
+      # Zainstalowana aplikacja dostaje katalog zasobów jako ścieżkę „\\?\C:\...”
+      # (canonicalize w Tauri) – testy używają takiej samej, żeby wyłapać błędy ścieżek.
       - name: Testy konwersji na Windows z dołączonymi silnikami
         if: startsWith(matrix.platform, 'windows')
         shell: pwsh
         working-directory: src-tauri
         env:
-          KONVERT_ENGINES_DIR: ${{ github.workspace }}\src-tauri\engines
+          KONVERT_ENGINES_DIR: \\?\${{ github.workspace }}\src-tauri\engines
           KONVERT_REQUIRE_ALL: "1"
         run: |
+          # dowód błędu z 0.3.2: Tesseract z katalogiem danych w postaci \\?\
+          $td = "$env:KONVERT_ENGINES_DIR\tesseract\tessdata"
+          & "$env:KONVERT_ENGINES_DIR\tesseract\tesseract.exe" --tessdata-dir $td --list-langs
+          Write-Host "tesseract z \\?\ -> kod $LASTEXITCODE"
+          $global:LASTEXITCODE = 0
           npm run build --prefix ..
           cargo test --test real_conversions --test all_pairs --test features -- --include-ignored --nocapture
       - name: Raport konwersji (Windows)

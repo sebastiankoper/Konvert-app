@@ -304,7 +304,24 @@ static BUNDLED_ROOTS: std::sync::RwLock<Vec<PathBuf>> = std::sync::RwLock::new(V
 
 /// Ustawia katalogi z silnikami dołączonymi do aplikacji (np. `<zasoby>/engines`).
 pub fn set_bundled_roots(roots: Vec<PathBuf>) {
-    *BUNDLED_ROOTS.write().unwrap() = roots;
+    *BUNDLED_ROOTS.write().unwrap() = roots.into_iter().map(plain_path).collect();
+}
+
+/// Zwykła ścieżka Windows zamiast „rozszerzonej” (`\\?\C:\...`), którą zwraca
+/// `canonicalize` (Tauri tak ustala katalog zasobów). Programy takie jak Tesseract
+/// doklejają do niej `/plik`, a w ścieżce `\\?\` ukośnik nie jest separatorem,
+/// więc nie znajdują swoich danych („Could not initialize tesseract”).
+pub fn plain_path(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy().into_owned();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = s.strip_prefix(r"\\?\")
+        && rest.as_bytes().get(1) == Some(&b':')
+    {
+        return PathBuf::from(rest);
+    }
+    p
 }
 
 /// Szuka programu dołączonego do aplikacji. `rel` to ścieżka względem katalogu
@@ -415,5 +432,29 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod plain_path_tests {
+    use super::plain_path;
+    use std::path::PathBuf;
+
+    #[test]
+    fn strips_verbatim_prefix() {
+        let p = |s: &str| plain_path(PathBuf::from(s)).to_string_lossy().into_owned();
+        assert_eq!(
+            p(r"\\?\C:\Program Files\Konvert\engines"),
+            r"C:\Program Files\Konvert\engines"
+        );
+        assert_eq!(
+            p(r"\\?\UNC\serwer\udział\engines"),
+            r"\\serwer\udział\engines"
+        );
+        assert_eq!(p(r"\\?\Volume{abc}\x"), r"\\?\Volume{abc}\x");
+        assert_eq!(
+            p("/usr/share/konvert/engines"),
+            "/usr/share/konvert/engines"
+        );
     }
 }
