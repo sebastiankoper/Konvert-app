@@ -206,6 +206,30 @@ export default function App() {
           </nav>
 
           <main className="main">
+            <header className="topbar">
+              <div className="grow" />
+              <div className="theme-toggle" role="radiogroup" aria-label={t.settings.theme}>
+                {(
+                  [
+                    ["light", "sun", t.settings.light],
+                    ["dark", "moon", t.settings.dark],
+                    ["system", "monitor", t.settings.system],
+                  ] as const
+                ).map(([v, icon, label]) => (
+                  <button
+                    key={v}
+                    role="radio"
+                    aria-checked={settings.theme === v}
+                    className={settings.theme === v ? "on" : ""}
+                    title={label}
+                    onClick={() => updateSettings({ theme: v })}
+                  >
+                    <Icon name={icon} size={16} />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+            </header>
             {updater.banner}
             {/* widoki zostają zamontowane, żeby nie tracić kolejki przy przełączaniu */}
             <div className="view" hidden={view !== "convert"}>

@@ -35,22 +35,6 @@ export function SettingsView({ updater }: { updater: UpdaterApi }) {
       <section className="card settings">
         <div className="set-row">
           <div className="grow">
-            <strong>{t.settings.theme}</strong>
-            <span className="meta">{t.settings.themeHint}</span>
-          </div>
-          <Segmented<Settings["theme"]>
-            label={t.settings.theme}
-            value={s.theme}
-            onChange={(theme) => app.updateSettings({ theme })}
-            options={[
-              ["light", t.settings.light],
-              ["dark", t.settings.dark],
-              ["system", t.settings.system],
-            ]}
-          />
-        </div>
-        <div className="set-row">
-          <div className="grow">
             <strong>{t.settings.language}</strong>
             <span className="meta">{t.settings.languageHint}</span>
           </div>
