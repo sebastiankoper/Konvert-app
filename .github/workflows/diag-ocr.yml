@@ -1,0 +1,34 @@
+name: diag-ocr
+on:
+  push:
+    branches: [diag-ocr]
+jobs:
+  diag:
+    runs-on: windows-latest
+    steps:
+      - name: Instalacja 0.3.2 i próba OCR
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.3.2 -R $env:GITHUB_REPOSITORY -p 'Konvert_0.3.2_x64-setup.exe' -D $env:RUNNER_TEMP
+          Start-Process "$env:RUNNER_TEMP\Konvert_0.3.2_x64-setup.exe" -ArgumentList '/S' -Wait
+          $cands = @("$env:ProgramFiles\Konvert", "$env:LOCALAPPDATA\Konvert")
+          $root = $cands | Where-Object { Test-Path "$_\engines\tesseract\tesseract.exe" } | Select-Object -First 1
+          Write-Host "root: $root"
+          Get-ChildItem "$root\engines\tesseract\tessdata" -Recurse | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 300 | Write-Host
+          Add-Type -AssemblyName System.Drawing
+          $bmp = New-Object System.Drawing.Bitmap 900, 200
+          $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::White)
+          $g.DrawString('Zażółć gęślą jaźń. Hello world 2026', (New-Object System.Drawing.Font 'Arial', 28), [System.Drawing.Brushes]::Black, 10, 60)
+          $img = "$env:RUNNER_TEMP\t.png"; $bmp.Save($img)
+          $t = "$root\engines\tesseract\tesseract.exe"
+          Set-Location $env:RUNNER_TEMP
+          foreach ($td in @("$root\engines\tesseract\tessdata", "\\?\$root\engines\tesseract\tessdata")) {
+            Write-Host "=== tessdata: $td"
+            & $t --tessdata-dir $td t.png stdout -l pol+eng 2>&1 | Write-Host
+            Write-Host "kod: $LASTEXITCODE"
+            & "\\?\$t" --tessdata-dir $td t.png stdout -l pol+eng tsv 2>&1 | Select-Object -First 3 | Write-Host
+            Write-Host "kod (exe \\?\): $LASTEXITCODE"
+          }
+          $global:LASTEXITCODE = 0
