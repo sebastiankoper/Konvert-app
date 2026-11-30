@@ -7,8 +7,11 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Testy na Linuksie tylko dla PR i ręcznego uruchomienia; wydanie testuje
+  # się na Windows z dołączonymi silnikami (job build).
   test:
     name: Testy (Linux, z prawdziwymi silnikami)
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -76,19 +79,17 @@ jobs:
 
   build:
     name: Build ${{ matrix.platform }}
-    needs: test
     if: github.event_name != 'pull_request'
+    outputs:
+      released: ${{ steps.rel.outputs.exists }}
     permissions:
       contents: write
     strategy:
       fail-fast: false
       matrix:
         include:
+          # Na razie tylko Windows (macOS/Linux: dopisz platformy z powrotem)
           - platform: windows-latest
-            args: ""
-          - platform: macos-latest
-            args: "--target universal-apple-darwin"
-          - platform: ubuntu-22.04
             args: ""
     runs-on: ${{ matrix.platform }}
     steps:
@@ -149,6 +150,7 @@ jobs:
           Write-Host "tesseract z \\?\ -> kod $LASTEXITCODE"
           $global:LASTEXITCODE = 0
           npm run build --prefix ..
+          cargo test
           cargo test --test real_conversions --test all_pairs --test features -- --include-ignored --nocapture
       - name: Raport konwersji (Windows)
         if: always() && startsWith(matrix.platform, 'windows')
@@ -167,8 +169,21 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- ${{ matrix.args }}
-      - uses: tauri-apps/tauri-action@v0
+      # Zmiana bez podbicia wersji (np. sam CI) nie nadpisuje istniejącego wydania
+      - name: Czy ta wersja jest już wydana
+        id: rel
         if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(jq -r .version src-tauri/tauri.conf.json)
+          if gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft -q '.isDraft' 2>/dev/null | grep -q false; then
+            echo "Wersja $VERSION jest już wydana – pomijam wydanie."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: tauri-apps/tauri-action@v0
+        if: github.ref == 'refs/heads/main' && steps.rel.outputs.exists != 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -177,7 +192,7 @@ jobs:
           args: ${{ matrix.args }}
           tagName: v__VERSION__
           releaseName: "Konvert __VERSION__"
-          releaseBody: "Pobierz instalator dla swojego systemu poniżej. Wersja dla Windows zawiera wszystkie silniki konwersji. Zainstalowana aplikacja zaktualizuje się sama przyciskiem „Aktualizacje”."
+          releaseBody: "Pobierz instalator dla Windows poniżej (Konvert_…_x64-setup.exe). Zawiera wszystkie silniki konwersji. Zainstalowana aplikacja zaktualizuje się sama przyciskiem „Aktualizacje”."
           releaseDraft: true
           prerelease: false
           releaseCommitish: ${{ github.sha }}
@@ -188,7 +203,7 @@ jobs:
   publish:
     name: Publikacja wydania
     needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.released != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
